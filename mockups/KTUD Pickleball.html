@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>KTUD Pickleball — Web App</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Bricolage+Grotesque:wght@500;600;700&display=swap"/>
+<link rel="stylesheet" href="styles.css"/>
+
+<script type="application/json" id="speaker-notes">[]</script>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" src="data.jsx"></script>
+<script type="text/babel" src="icons.jsx"></script>
+<script type="text/babel" src="shell.jsx"></script>
+<script type="text/babel" src="pages-member.jsx"></script>
+<script type="text/babel" src="pages-member2.jsx"></script>
+<script type="text/babel" src="pages-admin.jsx"></script>
+<script type="text/babel" src="tweaks-panel.jsx"></script>
+
+<script type="text/babel" data-presets="env,react">
+const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+  "dark": false
+}/*EDITMODE-END*/;
+
+function App() {
+  const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
+  const [authed, setAuthed] = React.useState(false);
+  const [page, setPage] = React.useState('dashboard');
+  const [showAddTx, setShowAddTx] = React.useState(false);
+  const [toast, setToast] = React.useState(null);
+
+  React.useEffect(() => {
+    document.documentElement.setAttribute('data-theme', t.dark ? 'dark' : 'light');
+  }, [t.dark]);
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2400);
+  };
+
+  const handleNav = (id) => {
+    setPage(id);
+    window.scrollTo({ top: 0 });
+  };
+
+  if (!authed) {
+    return (
+      <>
+        <LoginPage onLogin={() => { setAuthed(true); setPage('dashboard'); }} />
+        <TweaksPanel>
+          <TweakSection label="Theme" />
+          <TweakToggle label="Dark mode" value={t.dark} onChange={(v) => setTweak('dark', v)} />
+        </TweaksPanel>
+      </>
+    );
+  }
+
+  let content;
+  switch (page) {
+    case 'dashboard':   content = <Dashboard onNav={handleNav}/>; break;
+    case 'leaderboard': content = <Leaderboard/>; break;
+    case 'record':      content = <RecordPage onSubmitted={() => { showToast('✓ Đã gửi kết quả — chờ đối thủ xác nhận'); handleNav('history'); }}/>; break;
+    case 'history':     content = <HistoryPage/>; break;
+    case 'profile':     content = <ProfilePage/>; break;
+    case 'finance':     content = <FinancePage onAddTx={() => setShowAddTx(true)} onNav={handleNav}/>; break;
+    case 'report':      content = <ReportPage onAddTx={() => setShowAddTx(true)}/>; break;
+    default:            content = <Dashboard onNav={handleNav}/>;
+  }
+
+  return (
+    <>
+      <div className="app" data-screen-label={page}>
+        <Sidebar current={page} onNav={handleNav}/>
+        <div className="main">
+          <Topbar current={page} onNav={handleNav} dark={t.dark} onToggleTheme={() => setTweak('dark', !t.dark)}/>
+          <div style={{position:'absolute', top:18, right:24, display:'flex', gap:8, zIndex:10}} className="desktop-actions">
+            <ThemeToggleBtn dark={t.dark} onToggle={() => setTweak('dark', !t.dark)}/>
+            <button className="theme-toggle"><Icon name="bell" size={16}/></button>
+            <button className="theme-toggle" onClick={() => setAuthed(false)} title="Đăng xuất"><Icon name="logout" size={16}/></button>
+          </div>
+          {content}
+          <BottomNav current={page} onNav={handleNav}/>
+        </div>
+      </div>
+
+      {showAddTx && <AddTxModal onClose={() => setShowAddTx(false)} onSave={() => { setShowAddTx(false); showToast('✓ Đã lưu giao dịch'); }}/>}
+
+      {toast && <div className="toast-wrap"><div className="toast">{toast}</div></div>}
+
+      <TweaksPanel>
+        <TweakSection label="Theme" />
+        <TweakToggle label="Dark mode" value={t.dark} onChange={(v) => setTweak('dark', v)} />
+        <TweakSection label="Điều hướng" />
+        <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:6}}>
+          {[
+            ['dashboard', 'Trang chủ'],
+            ['leaderboard', 'BXH'],
+            ['record', 'Ghi KQ'],
+            ['history', 'Lịch sử'],
+            ['profile', 'Cá nhân'],
+            ['finance', 'Thu-Chi'],
+            ['report', 'Báo cáo'],
+          ].map(([id, label]) => (
+            <button key={id} onClick={()=>handleNav(id)} style={{padding:'6px 10px', fontSize:11, borderRadius:7, border:'1px solid var(--border)', background: page===id ? 'var(--court-100)' : 'var(--surface-2)', color: page===id ? 'var(--court-800)' : 'var(--text-muted)', cursor:'pointer', fontWeight:600, textAlign:'center'}}>{label}</button>
+          ))}
+        </div>
+        <button className="btn sm" onClick={() => setShowAddTx(true)} style={{marginTop:8}}>+ Modal Thêm GD</button>
+        <button className="btn sm" onClick={() => setAuthed(false)}>← Trang đăng nhập</button>
+      </TweaksPanel>
+
+      <style>{`
+        @media (max-width: 880px) {
+          .desktop-actions { display: none !important; }
+        }
+      `}</style>
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>

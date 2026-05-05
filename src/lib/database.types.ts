@@ -1,0 +1,318 @@
+// Database types for Pickleball Club Manager
+// Mirrors the Supabase PostgreSQL schema defined in the design document
+
+// ============ Custom Enum Types ============
+
+export type AppRole = 'MEMBER' | 'ADMIN'
+export type MatchMode = 'SINGLES' | 'DOUBLES'
+export type MatchStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
+export type TeamEnum = 'TEAM_A' | 'TEAM_B'
+export type TxType = 'INCOME' | 'EXPENSE'
+
+// ============ Database Schema ============
+
+export interface Database {
+  public: {
+    Tables: {
+      profiles: {
+        Row: {
+          id: string
+          full_name: string
+          email: string
+          role: AppRole
+          elo_rating: number
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id: string
+          full_name: string
+          email: string
+          role?: AppRole
+          elo_rating?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          full_name?: string
+          email?: string
+          role?: AppRole
+          elo_rating?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      matches: {
+        Row: {
+          id: string
+          played_at: string
+          mode: MatchMode
+          status: MatchStatus
+          court: string | null
+          created_by: string | null
+          approved_by: string | null
+          approved_at: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          played_at: string
+          mode: MatchMode
+          status?: MatchStatus
+          court?: string | null
+          created_by?: string | null
+          approved_by?: string | null
+          approved_at?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          played_at?: string
+          mode?: MatchMode
+          status?: MatchStatus
+          court?: string | null
+          created_by?: string | null
+          approved_by?: string | null
+          approved_at?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      match_sets: {
+        Row: {
+          id: string
+          match_id: string
+          set_number: number
+          team_a_score: number
+          team_b_score: number
+        }
+        Insert: {
+          id?: string
+          match_id: string
+          set_number: number
+          team_a_score: number
+          team_b_score: number
+        }
+        Update: {
+          id?: string
+          match_id?: string
+          set_number?: number
+          team_a_score?: number
+          team_b_score?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'match_sets_match_id_fkey'
+            columns: ['match_id']
+            isOneToOne: false
+            referencedRelation: 'matches'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      match_players: {
+        Row: {
+          id: string
+          match_id: string
+          user_id: string
+          team: TeamEnum
+          is_winner: boolean
+          elo_before: number
+          elo_after: number
+          elo_change: number
+        }
+        Insert: {
+          id?: string
+          match_id: string
+          user_id: string
+          team: TeamEnum
+          is_winner: boolean
+          elo_before: number
+          elo_after: number
+          elo_change: number
+        }
+        Update: {
+          id?: string
+          match_id?: string
+          user_id?: string
+          team?: TeamEnum
+          is_winner?: boolean
+          elo_before?: number
+          elo_after?: number
+          elo_change?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'match_players_match_id_fkey'
+            columns: ['match_id']
+            isOneToOne: false
+            referencedRelation: 'matches'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'match_players_user_id_fkey'
+            columns: ['user_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      transactions: {
+        Row: {
+          id: string
+          description: string
+          amount: number
+          type: TxType
+          category: string | null
+          transaction_date: string
+          created_by: string
+          paid_by: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          description: string
+          amount: number
+          type: TxType
+          category?: string | null
+          transaction_date: string
+          created_by: string
+          paid_by?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          description?: string
+          amount?: number
+          type?: TxType
+          category?: string | null
+          transaction_date?: string
+          created_by?: string
+          paid_by?: string | null
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'transactions_created_by_fkey'
+            columns: ['created_by']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'transactions_paid_by_fkey'
+            columns: ['paid_by']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      calculate_elo: {
+        Args: {
+          rating_a: number
+          rating_b: number
+          a_wins: boolean
+          k_factor?: number
+        }
+        Returns: {
+          new_rating_a: number
+          new_rating_b: number
+          change_a: number
+          change_b: number
+        }[]
+      }
+      record_match: {
+        Args: {
+          p_mode: MatchMode
+          p_team_a_ids: string[]
+          p_team_b_ids: string[]
+          p_winner_team: TeamEnum
+          p_played_at?: string
+          p_court?: string | null
+          p_sets?: unknown
+        }
+        Returns: {
+          match_id: string
+          status: MatchStatus
+          elo_changes: {
+            user_id: string
+            old_elo: number
+            new_elo: number
+            change: number
+          }[]
+        }
+      }
+      approve_match: {
+        Args: {
+          p_match_id: string
+        }
+        Returns: {
+          match_id: string
+          elo_changes: {
+            user_id: string
+            old_elo: number
+            new_elo: number
+            change: number
+          }[]
+        }
+      }
+      reject_match: {
+        Args: {
+          p_match_id: string
+        }
+        Returns: {
+          match_id: string
+          status: string
+        }
+      }
+      get_financial_summary: {
+        Args: {
+          p_from_date?: string | null
+          p_to_date?: string | null
+        }
+        Returns: {
+          total_income: number
+          total_expense: number
+          balance: number
+          transaction_count: number
+        }
+      }
+    }
+    Enums: {
+      app_role: AppRole
+      match_mode: MatchMode
+      match_status: MatchStatus
+      team_enum: TeamEnum
+      tx_type: TxType
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+}
+
+// ============ Convenience Type Helpers ============
+
+export type Tables<T extends keyof Database['public']['Tables']> =
+  Database['public']['Tables'][T]['Row']
+
+export type InsertTables<T extends keyof Database['public']['Tables']> =
+  Database['public']['Tables'][T]['Insert']
+
+export type UpdateTables<T extends keyof Database['public']['Tables']> =
+  Database['public']['Tables'][T]['Update']
+
+export type Profile = Tables<'profiles'>
+export type Match = Tables<'matches'>
+export type MatchPlayer = Tables<'match_players'>
+export type MatchSet = Tables<'match_sets'>
+export type Transaction = Tables<'transactions'>
