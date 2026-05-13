@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import type { Transaction, TxType } from '../lib/database.types'
+import type { Transaction, TxType, MonthlyDue, DuesStatus } from '../lib/database.types'
 
 // ============ Types ============
 
@@ -10,6 +10,7 @@ export interface CreateTransactionParams {
   category: string
   transaction_date: string
   paid_by?: string | null
+  receipt_url?: string | null
 }
 
 export interface TransactionFilters {
@@ -49,6 +50,7 @@ export async function createTransaction(
       transaction_date: params.transaction_date,
       created_by: user.id,
       paid_by: params.paid_by ?? null,
+      receipt_url: params.receipt_url ?? null,
     })
     .select()
     .single()
@@ -113,4 +115,174 @@ export async function getFinancialSummary(
     balance: result.balance,
     transaction_count: result.transaction_count,
   }
+}
+
+
+// ============ Monthly Dues Service ============
+
+/**
+ * Lấy trạng thái đóng quỹ tháng cho tất cả thành viên trong một tháng cụ thể.
+ * @param month - Ngày đầu tháng, format "YYYY-MM-01"
+ */
+export async function getMonthlyDues(month: string): Promise<MonthlyDue[]> {
+  const { data, error } = await supabase
+    .from('monthly_dues')
+    .select('*')
+    .eq('month', month)
+
+  if (error) throw error
+  return data ?? []
+}
+
+/**
+ * Cập nhật trạng thái đóng quỹ tháng cho một thành viên.
+ * Sử dụng upsert (insert or update on conflict).
+ * Admin only — enforced by RLS.
+ */
+export async function updateMonthlyDueStatus(
+  userId: string,
+  month: string,
+  status: DuesStatus,
+  transactionId?: string | null
+): Promise<MonthlyDue> {
+  const { data: { user }, error: authError } = await supabase.auth.getUser()
+  if (authError) throw authError
+  if (!user) throw new Error('Not authenticated')
+
+  const upsertData: {
+    user_id: string
+    month: string
+    status: DuesStatus
+    updated_by: string
+    updated_at: string
+    transaction_id?: string | null
+  } = {
+    user_id: userId,
+    month,
+    status,
+    updated_by: user.id,
+    updated_at: new Date().toISOString(),
+  }
+
+  // Only include transaction_id if explicitly provided (including null to clear it)
+  if (transactionId !== undefined) {
+    upsertData.transaction_id = transactionId
+  }
+
+  const { data, error } = await supabase
+    .from('monthly_dues')
+    .upsert(upsertData, { onConflict: 'user_id,month' })
+    .select()
+    .single()
+
+  if (error) throw error
+  return data
+}
+
+/**
+ * Xóa một giao dịch theo ID.
+ * Admin only — enforced by RLS.
+ */
+export async function deleteTransaction(transactionId: string): Promise<void> {
+  // First get the transaction to check for receipt
+  const { data: tx } = await supabase
+    .from('transactions')
+    .select('receipt_url')
+    .eq('id', transactionId)
+    .single()
+
+  // Delete receipt file from storage if exists
+  if (tx?.receipt_url) {
+    await deleteReceiptFile(tx.receipt_url)
+  }
+
+  const { error } = await supabase
+    .from('transactions')
+    .delete()
+    .eq('id', transactionId)
+
+  if (error) throw error
+}
+
+/**
+ * Cập nhật giao dịch theo ID.
+ * Admin only — enforced by RLS.
+ */
+export interface UpdateTransactionParams {
+  description?: string
+  amount?: number
+  type?: 'INCOME' | 'EXPENSE'
+  category?: string
+  transaction_date?: string
+  paid_by?: string | null
+  receipt_url?: string | null
+}
+
+export async function updateTransaction(
+  transactionId: string,
+  params: UpdateTransactionParams
+): Promise<Transaction> {
+  const { data, error } = await supabase
+    .from('transactions')
+    .update({
+      description: params.description,
+      amount: params.amount,
+      type: params.type as TxType | undefined,
+      category: params.category,
+      transaction_date: params.transaction_date,
+      paid_by: params.paid_by,
+      receipt_url: params.receipt_url,
+    })
+    .eq('id', transactionId)
+    .select()
+    .single()
+
+  if (error) throw error
+  return data
+}
+
+// ============ Receipt Upload ============
+
+/**
+ * Xóa file ảnh minh chứng từ Supabase Storage.
+ * Trích xuất path từ public URL.
+ */
+export async function deleteReceiptFile(receiptUrl: string): Promise<void> {
+  try {
+    // Extract file path from public URL
+    // URL format: https://<project>.supabase.co/storage/v1/object/public/receipts/<path>
+    const match = receiptUrl.match(/\/receipts\/(.+)$/)
+    if (!match) return
+
+    const filePath = match[1]
+    await supabase.storage.from('receipts').remove([filePath])
+  } catch {
+    // Silently fail — file might already be deleted
+  }
+}
+
+/**
+ * Upload ảnh minh chứng cho giao dịch chi.
+ * Lưu vào Supabase Storage bucket "receipts".
+ * Returns public URL of the uploaded image.
+ */
+export async function uploadReceipt(file: File): Promise<string> {
+  const ext = file.name.split('.').pop() ?? 'jpg'
+  const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+  const filePath = `transactions/${fileName}`
+
+  const { error: uploadError } = await supabase.storage
+    .from('receipts')
+    .upload(filePath, file, {
+      cacheControl: '3600',
+      upsert: false,
+    })
+
+  if (uploadError) throw uploadError
+
+  const { data } = supabase.storage
+    .from('receipts')
+    .getPublicUrl(filePath)
+
+  return data.publicUrl
 }

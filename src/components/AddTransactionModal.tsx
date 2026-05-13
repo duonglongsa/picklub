@@ -1,9 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Icon } from './Icon'
-import { createTransaction } from '../services/finance'
+import { createTransaction, updateTransaction, uploadReceipt, deleteReceiptFile } from '../services/finance'
 import { getMembers } from '../services/leaderboard'
 import { handleSupabaseError } from '../lib/error-handler'
-import type { Profile } from '../lib/database.types'
+import type { Profile, Transaction } from '../lib/database.types'
 
 // ============ Types ============
 
@@ -11,6 +11,8 @@ interface AddTransactionModalProps {
   open: boolean
   onClose: () => void
   onSuccess?: () => void
+  /** If provided, modal is in edit mode */
+  editTransaction?: Transaction | null
 }
 
 type TxType = 'INCOME' | 'EXPENSE'
@@ -56,22 +58,43 @@ function getTodayISO(): string {
 
 // ============ Component ============
 
-export function AddTransactionModal({ open, onClose, onSuccess }: AddTransactionModalProps) {
+export function AddTransactionModal({ open, onClose, onSuccess, editTransaction }: AddTransactionModalProps) {
+  const isEditMode = !!editTransaction
+
   const [type, setType] = useState<TxType>('EXPENSE')
   const [amount, setAmount] = useState('')
   const [description, setDescription] = useState('')
   const [category, setCategory] = useState('Sân bãi')
   const [date, setDate] = useState(getTodayISO)
   const [paidBy, setPaidBy] = useState<string>('')
+  const [receiptFile, setReceiptFile] = useState<File | null>(null)
+  const [receiptPreview, setReceiptPreview] = useState<string | null>(null)
+  const [existingReceiptUrl, setExistingReceiptUrl] = useState<string | null>(null)
+  const [removeExistingReceipt, setRemoveExistingReceipt] = useState(false)
   const [members, setMembers] = useState<Profile[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
+  // Load members and populate form in edit mode
   useEffect(() => {
     if (open) {
       getMembers().then(setMembers).catch(() => {})
+
+      if (editTransaction) {
+        setType(editTransaction.type as TxType)
+        setAmount(String(editTransaction.amount))
+        setDescription(editTransaction.description)
+        setCategory(editTransaction.category || 'Khác')
+        setDate(editTransaction.transaction_date)
+        setPaidBy(editTransaction.paid_by || '')
+        setExistingReceiptUrl(editTransaction.receipt_url || null)
+        setRemoveExistingReceipt(false)
+        setReceiptFile(null)
+        setReceiptPreview(null)
+      }
     }
-  }, [open])
+  }, [open, editTransaction])
 
   if (!open) return null
 
@@ -81,15 +104,53 @@ export function AddTransactionModal({ open, onClose, onSuccess }: AddTransaction
 
   function handleTypeChange(newType: TxType) {
     setType(newType)
-    // Reset category to first available if current isn't in the new list
     const newCats = getCategoriesForType(newType)
     if (!newCats.includes(category)) {
       setCategory(newCats[0])
     }
-    // Clear paid_by when switching to EXPENSE
     if (newType === 'EXPENSE') {
       setPaidBy('')
     }
+    if (newType === 'INCOME') {
+      clearReceipt()
+    }
+  }
+
+  function clearReceipt() {
+    setReceiptFile(null)
+    if (receiptPreview) {
+      URL.revokeObjectURL(receiptPreview)
+      setReceiptPreview(null)
+    }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
+  }
+
+  function handleRemoveExistingReceipt() {
+    setExistingReceiptUrl(null)
+    setRemoveExistingReceipt(true)
+  }
+
+  function handleReceiptChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    if (!file.type.startsWith('image/')) {
+      setError('Chỉ chấp nhận file ảnh (JPG, PNG, WEBP...)')
+      return
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Ảnh không được vượt quá 5MB')
+      return
+    }
+
+    setReceiptFile(file)
+    setReceiptPreview(URL.createObjectURL(file))
+    setExistingReceiptUrl(null)
+    setRemoveExistingReceipt(true)
+    setError(null)
   }
 
   function resetForm() {
@@ -99,6 +160,9 @@ export function AddTransactionModal({ open, onClose, onSuccess }: AddTransaction
     setCategory('Sân bãi')
     setDate(getTodayISO())
     setPaidBy('')
+    clearReceipt()
+    setExistingReceiptUrl(null)
+    setRemoveExistingReceipt(false)
     setError(null)
   }
 
@@ -114,14 +178,45 @@ export function AddTransactionModal({ open, onClose, onSuccess }: AddTransaction
     setError(null)
 
     try {
-      await createTransaction({
-        description: description.trim(),
-        amount: parsedAmount,
-        type,
-        category,
-        transaction_date: date,
-        paid_by: paidBy || null,
-      })
+      // Handle receipt upload/removal
+      let receiptUrl: string | null = null
+
+      if (receiptFile && type === 'EXPENSE') {
+        // Upload new receipt
+        receiptUrl = await uploadReceipt(receiptFile)
+      } else if (!removeExistingReceipt && existingReceiptUrl) {
+        // Keep existing receipt
+        receiptUrl = existingReceiptUrl
+      }
+
+      // Delete old receipt file from storage if replaced or removed
+      if (isEditMode && editTransaction?.receipt_url && removeExistingReceipt) {
+        await deleteReceiptFile(editTransaction.receipt_url)
+      }
+
+      if (isEditMode && editTransaction) {
+        // Update existing transaction
+        await updateTransaction(editTransaction.id, {
+          description: description.trim(),
+          amount: parsedAmount,
+          type,
+          category,
+          transaction_date: date,
+          paid_by: paidBy || null,
+          receipt_url: receiptUrl,
+        })
+      } else {
+        // Create new transaction
+        await createTransaction({
+          description: description.trim(),
+          amount: parsedAmount,
+          type,
+          category,
+          transaction_date: date,
+          paid_by: paidBy || null,
+          receipt_url: receiptUrl,
+        })
+      }
 
       resetForm()
       onSuccess?.()
@@ -137,15 +232,18 @@ export function AddTransactionModal({ open, onClose, onSuccess }: AddTransaction
     }
   }
 
+  // Determine which receipt image to show
+  const showReceiptPreview = receiptPreview || (existingReceiptUrl && !removeExistingReceipt ? existingReceiptUrl : null)
+
   return (
     <div className="modal-backdrop" onClick={handleClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="modal-head">
           <div>
-            <h3 style={{ fontSize: 18 }}>Thêm giao dịch mới</h3>
+            <h3 style={{ fontSize: 18 }}>{isEditMode ? 'Sửa giao dịch' : 'Thêm giao dịch mới'}</h3>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-              Ghi nhận một khoản thu hoặc chi
+              {isEditMode ? 'Cập nhật thông tin giao dịch' : 'Ghi nhận một khoản thu hoặc chi'}
             </div>
           </div>
           <button className="btn ghost icon" onClick={handleClose}>
@@ -285,6 +383,74 @@ export function AddTransactionModal({ open, onClose, onSuccess }: AddTransaction
             />
           </div>
 
+          {/* Receipt image (EXPENSE only) */}
+          {type === 'EXPENSE' && (
+            <div className="field">
+              <label className="label">Ảnh minh chứng</label>
+              {showReceiptPreview ? (
+                <div style={{ position: 'relative', display: 'inline-block' }}>
+                  <img
+                    src={showReceiptPreview}
+                    alt="Minh chứng"
+                    style={{
+                      maxWidth: '100%',
+                      maxHeight: 180,
+                      borderRadius: 9,
+                      border: '1px solid var(--border)',
+                      objectFit: 'cover',
+                    }}
+                  />
+                  <button
+                    className="btn ghost sm icon"
+                    onClick={() => {
+                      clearReceipt()
+                      handleRemoveExistingReceipt()
+                    }}
+                    style={{
+                      position: 'absolute',
+                      top: 6,
+                      right: 6,
+                      background: 'var(--surface)',
+                      borderRadius: '50%',
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.15)',
+                    }}
+                  >
+                    <Icon name="x" size={14} />
+                  </button>
+                </div>
+              ) : (
+                <div
+                  onClick={() => fileInputRef.current?.click()}
+                  style={{
+                    border: '2px dashed var(--border)',
+                    borderRadius: 9,
+                    padding: '20px 16px',
+                    textAlign: 'center',
+                    cursor: 'pointer',
+                    color: 'var(--text-muted)',
+                    fontSize: 13,
+                    transition: 'border-color 0.15s',
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
+                  onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--border)')}
+                >
+                  <Icon name="upload" size={20} />
+                  <div style={{ marginTop: 6 }}>Nhấn để chọn ảnh minh chứng</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 4 }}>
+                    JPG, PNG, WEBP · Tối đa 5MB
+                  </div>
+                </div>
+              )}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleReceiptChange}
+                style={{ display: 'none' }}
+              />
+            </div>
+          )}
+
           {/* Error message */}
           {error && (
             <div
@@ -312,7 +478,7 @@ export function AddTransactionModal({ open, onClose, onSuccess }: AddTransaction
             onClick={handleSubmit}
             disabled={!isValid || submitting}
           >
-            {submitting ? 'Đang lưu...' : 'Lưu giao dịch'}
+            {submitting ? 'Đang lưu...' : isEditMode ? 'Cập nhật' : 'Lưu giao dịch'}
           </button>
         </div>
       </div>

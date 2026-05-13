@@ -1,4 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom'
+import { useAuth } from '../contexts/AuthContext'
 import { Icon } from './Icon'
 import type { IconName } from './Icon'
 
@@ -9,7 +10,7 @@ interface BottomNavItem {
   icon: IconName
 }
 
-const ITEMS: BottomNavItem[] = [
+const MEMBER_ITEMS: BottomNavItem[] = [
   { id: 'dashboard', path: '/', label: 'Home', icon: 'home' },
   { id: 'leaderboard', path: '/leaderboard', label: 'BXH', icon: 'trophy' },
   { id: 'record', path: '/record', label: 'Ghi', icon: 'plus-circle' },
@@ -17,18 +18,42 @@ const ITEMS: BottomNavItem[] = [
   { id: 'profile', path: '/profile', label: 'Cá nhân', icon: 'user' },
 ]
 
+const ADMIN_ITEMS: BottomNavItem[] = [
+  { id: 'dashboard', path: '/', label: 'Home', icon: 'home' },
+  { id: 'leaderboard', path: '/leaderboard', label: 'BXH', icon: 'trophy' },
+  { id: 'record', path: '/record', label: 'Ghi', icon: 'plus-circle' },
+  { id: 'history', path: '/history', label: 'Lịch sử', icon: 'history' },
+  { id: 'admin', path: '/finance', label: 'Quản trị', icon: 'settings' },
+  { id: 'profile', path: '/profile', label: 'Cá nhân', icon: 'user' },
+]
+
+// Admin paths — used to highlight the "Quản trị" tab
+const ADMIN_PATHS = ['/finance', '/report', '/match-approval']
+
 export function BottomNav() {
   const location = useLocation()
   const navigate = useNavigate()
+  const { profile } = useAuth()
 
-  const isActive = (path: string) => location.pathname === path
+  const isAdmin = profile?.role === 'ADMIN'
+  const items = isAdmin ? ADMIN_ITEMS : MEMBER_ITEMS
+
+  const isActive = (item: BottomNavItem) => {
+    if (item.id === 'admin') {
+      return ADMIN_PATHS.includes(location.pathname)
+    }
+    return location.pathname === item.path
+  }
 
   return (
-    <div className="bottom-nav">
-      {ITEMS.map((item) => (
+    <div
+      className="bottom-nav"
+      style={isAdmin ? { gridTemplateColumns: 'repeat(6, 1fr)' } : undefined}
+    >
+      {items.map((item) => (
         <button
           key={item.id}
-          className={`bottom-nav-item${isActive(item.path) ? ' active' : ''}`}
+          className={`bottom-nav-item${isActive(item) ? ' active' : ''}`}
           onClick={() => navigate(item.path)}
         >
           <span className="ic">

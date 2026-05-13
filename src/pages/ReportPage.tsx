@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { PageHeader } from '../components/PageHeader'
 import { Icon } from '../components/Icon'
-import { getTransactions } from '../services/finance'
+import { AddTransactionModal } from '../components/AddTransactionModal'
+import { getTransactions, getMonthlyDues, updateMonthlyDueStatus, createTransaction, deleteTransaction } from '../services/finance'
 import { getMembers } from '../services/leaderboard'
-import { parseDescription, extractDuesMonth } from '../utils/descriptionParser'
+import { parseDescription } from '../utils/descriptionParser'
 import { fmtVND, fmtDate } from '../utils/formatters'
 import { useAuth } from '../contexts/AuthContext'
-import type { Transaction, Profile } from '../lib/database.types'
+import type { Transaction, Profile, DuesStatus, MonthlyDue } from '../lib/database.types'
 
 // ============ Constants ============
 
@@ -82,60 +83,95 @@ type ReportTab = 'report' | 'dues' | 'contributions'
 
 // ============ Dues Matrix Types ============
 
-interface DuesCell {
-  status: 'paid' | 'unpaid'
-  amount?: number
-  transactionDate?: string
+const DUES_STATUS_DISPLAY: Record<DuesStatus, { label: string; color: string }> = {
+  paid: { label: '✓', color: 'var(--win)' },
+  unpaid: { label: '✗', color: 'var(--loss)' },
+  exempt: { label: '—', color: 'var(--text-muted)' },
 }
 
-interface DuesMatrixRow {
-  member: Profile
-  cells: Record<string, DuesCell>
+const DUES_CYCLE: DuesStatus[] = ['unpaid', 'paid', 'exempt']
+
+// Club start month
+const CLUB_START_YEAR = 2026
+const CLUB_START_MONTH = 3 // March
+
+function getMonthString(date: Date): string {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  return `${y}-${m}-01`
 }
 
-interface DuesMatrix {
-  months: string[]
-  rows: DuesMatrixRow[]
-  summary: Record<string, { paid: number; unpaid: number }>
+/** Generate all months from club start to 12 months into the future */
+function getAllAvailableMonths(): string[] {
+  const result: string[] = []
+  const now = new Date()
+  const end = new Date(now.getFullYear(), now.getMonth() + 12, 1)
+  const d = new Date(CLUB_START_YEAR, CLUB_START_MONTH - 1, 1)
+  while (d <= end) {
+    result.push(getMonthString(d))
+    d.setMonth(d.getMonth() + 1)
+  }
+  return result
+}
+
+function formatMonthOption(month: string): string {
+  const [year, m] = month.split('-')
+  return `Tháng ${parseInt(m)}/${year}`
+}
+
+function formatMonthShort(month: string): string {
+  const [year, m] = month.split('-')
+  return `T${parseInt(m)}/${year.slice(2)}`
 }
 
 // ============ MonthlyDuesView Component ============
 
-function MonthlyDuesView({ transactions, members }: { transactions: Transaction[]; members: Profile[] }) {
-  const [startMonth, setStartMonth] = useState('')
-  const [endMonth, setEndMonth] = useState('')
+function MonthlyDuesView({ members, isAdmin }: { members: Profile[]; isAdmin: boolean }) {
+  const allAvailableMonths = useMemo(() => getAllAvailableMonths(), [])
+
+  // Default: show current month only
+  const [startMonth, setStartMonth] = useState(() => {
+    const now = new Date()
+    const currentMonth = getMonthString(now)
+    if (allAvailableMonths.includes(currentMonth)) return currentMonth
+    return allAvailableMonths[allAvailableMonths.length - 1] ?? ''
+  })
+  const [endMonth, setEndMonth] = useState(() => {
+    const now = new Date()
+    const currentMonth = getMonthString(now)
+    if (allAvailableMonths.includes(currentMonth)) return currentMonth
+    return allAvailableMonths[allAvailableMonths.length - 1] ?? ''
+  })
+  const [dues, setDues] = useState<MonthlyDue[]>([])
+  const [loading, setLoading] = useState(true)
+  const [updating, setUpdating] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState('')
 
-  const duesTransactions = useMemo(
-    () => transactions.filter(t => t.category === 'Hội phí' && t.type === 'INCOME'),
-    [transactions]
-  )
+  // Filtered months based on selection
+  const months = useMemo(() => {
+    return allAvailableMonths.filter(m => m >= startMonth && m <= endMonth)
+  }, [allAvailableMonths, startMonth, endMonth])
 
-  const duesLookup = useMemo(() => {
-    const map = new Map<string, Map<string, { amount: number; date: string }>>()
-    for (const tx of duesTransactions) {
-      const month = extractDuesMonth(tx.description, tx.transaction_date)
-      const key = tx.paid_by ?? parseDescription(tx.description).memberName.toLowerCase()
-      if (!map.has(key)) map.set(key, new Map())
-      map.get(key)!.set(month, { amount: tx.amount, date: tx.transaction_date })
+  const loadDues = useCallback(async () => {
+    if (months.length === 0) {
+      setDues([])
+      setLoading(false)
+      return
     }
-    return map
-  }, [duesTransactions])
-
-  const allMonths = useMemo(() => {
-    const monthSet = new Set<string>()
-    for (const tx of duesTransactions) {
-      monthSet.add(extractDuesMonth(tx.description, tx.transaction_date))
+    try {
+      setLoading(true)
+      const allDues = await Promise.all(months.map(m => getMonthlyDues(m)))
+      setDues(allDues.flat())
+    } catch {
+      // silently fail
+    } finally {
+      setLoading(false)
     }
-    return Array.from(monthSet).sort()
-  }, [duesTransactions])
+  }, [months])
 
-  const filteredMonths = useMemo(() => {
-    let months = allMonths
-    if (startMonth) months = months.filter(m => m >= startMonth)
-    if (endMonth) months = months.filter(m => m <= endMonth)
-    return months
-  }, [allMonths, startMonth, endMonth])
+  useEffect(() => {
+    loadDues()
+  }, [loadDues])
 
   const filteredMembers = useMemo(() => {
     if (!searchTerm.trim()) return members
@@ -143,48 +179,213 @@ function MonthlyDuesView({ transactions, members }: { transactions: Transaction[
     return members.filter(m => m.full_name.toLowerCase().includes(term))
   }, [members, searchTerm])
 
-  const matrix: DuesMatrix = useMemo(() => {
-    const rows: DuesMatrixRow[] = filteredMembers.map(member => {
-      const cells: Record<string, DuesCell> = {}
-      for (const month of filteredMonths) {
-        const memberDues = duesLookup.get(member.id) ?? duesLookup.get(member.full_name.toLowerCase())
-        if (memberDues && memberDues.has(month)) {
-          const { amount, date } = memberDues.get(month)!
-          cells[month] = { status: 'paid', amount, transactionDate: date }
-        } else {
-          cells[month] = { status: 'unpaid' }
-        }
-      }
-      return { member, cells }
-    })
+  // Dues payment confirmation modal state
+  const [duesModal, setDuesModal] = useState<{
+    mode: 'mark-paid' | 'unmark-paid'
+    userId: string
+    month: string
+    memberName: string
+    nextStatus?: DuesStatus
+    linkedTransactionId?: string | null
+    linkedTransactionDesc?: string
+  } | null>(null)
+  const [duesModalSubmitting, setDuesModalSubmitting] = useState(false)
+  const [duesModalError, setDuesModalError] = useState<string | null>(null)
 
-    const summary: Record<string, { paid: number; unpaid: number }> = {}
-    for (const month of filteredMonths) {
-      let paid = 0, unpaid = 0
-      for (const row of rows) {
-        if (row.cells[month]?.status === 'paid') paid++
+  const getDuesModalDescription = (memberName: string, month: string): string => {
+    const [year, m] = month.split('-')
+    return `${memberName} đóng quỹ tháng ${parseInt(m)}/${year}`
+  }
+
+  const handleToggleStatus = async (userId: string, month: string) => {
+    if (!isAdmin) return
+
+    const currentDue = dues.find(d => d.user_id === userId && d.month === month)
+    const currentStatus: DuesStatus = currentDue?.status ?? 'unpaid'
+    const currentIndex = DUES_CYCLE.indexOf(currentStatus)
+    const nextStatus = DUES_CYCLE[(currentIndex + 1) % DUES_CYCLE.length]
+
+    const member = members.find(m => m.id === userId)
+    const memberName = member?.full_name ?? 'Thành viên'
+
+    // If transitioning to "paid", show payment confirmation modal
+    if (nextStatus === 'paid') {
+      setDuesModal({ mode: 'mark-paid', userId, month, memberName })
+      setDuesModalError(null)
+      return
+    }
+
+    // If transitioning FROM "paid" and has linked transaction, show warning
+    if (currentStatus === 'paid' && currentDue?.transaction_id) {
+      setDuesModal({
+        mode: 'unmark-paid',
+        userId,
+        month,
+        memberName,
+        nextStatus,
+        linkedTransactionId: currentDue.transaction_id,
+        linkedTransactionDesc: getDuesModalDescription(memberName, month),
+      })
+      setDuesModalError(null)
+      return
+    }
+
+    // Otherwise, toggle directly
+    const key = `${userId}-${month}`
+    setUpdating(key)
+
+    try {
+      const updated = await updateMonthlyDueStatus(userId, month, nextStatus, null)
+      setDues(prev => {
+        const filtered = prev.filter(d => !(d.user_id === userId && d.month === month))
+        return [...filtered, updated]
+      })
+    } catch {
+      // ignore
+    } finally {
+      setUpdating(null)
+    }
+  }
+
+  /** Tạo giao dịch hội phí + đánh dấu paid */
+  const handleDuesCreateTransaction = async () => {
+    if (!duesModal || duesModal.mode !== 'mark-paid') return
+    setDuesModalSubmitting(true)
+    setDuesModalError(null)
+
+    const { userId, month, memberName } = duesModal
+    const key = `${userId}-${month}`
+
+    try {
+      // Create the transaction
+      const tx = await createTransaction({
+        description: getDuesModalDescription(memberName, month),
+        amount: 100000, // Default dues amount — admin can edit later
+        type: 'INCOME',
+        category: 'Hội phí',
+        transaction_date: new Date().toISOString().slice(0, 10),
+        paid_by: userId,
+      })
+
+      // Mark as paid with linked transaction
+      setUpdating(key)
+      const updated = await updateMonthlyDueStatus(userId, month, 'paid', tx.id)
+      setDues(prev => {
+        const filtered = prev.filter(d => !(d.user_id === userId && d.month === month))
+        return [...filtered, updated]
+      })
+
+      setDuesModal(null)
+    } catch {
+      setDuesModalError('Không thể tạo giao dịch. Vui lòng thử lại.')
+    } finally {
+      setDuesModalSubmitting(false)
+      setUpdating(null)
+    }
+  }
+
+  /** Xác nhận đã tạo thủ công — chỉ đánh dấu paid (không gắn transaction) */
+  const handleDuesConfirmManual = async () => {
+    if (!duesModal || duesModal.mode !== 'mark-paid') return
+    setDuesModalSubmitting(true)
+    setDuesModalError(null)
+
+    const { userId, month } = duesModal
+    const key = `${userId}-${month}`
+
+    try {
+      setUpdating(key)
+      const updated = await updateMonthlyDueStatus(userId, month, 'paid')
+      setDues(prev => {
+        const filtered = prev.filter(d => !(d.user_id === userId && d.month === month))
+        return [...filtered, updated]
+      })
+
+      setDuesModal(null)
+    } catch {
+      setDuesModalError('Không thể cập nhật trạng thái. Vui lòng thử lại.')
+    } finally {
+      setDuesModalSubmitting(false)
+      setUpdating(null)
+    }
+  }
+
+  /** Hủy trạng thái paid + giữ giao dịch */
+  const handleUnmarkKeepTransaction = async () => {
+    if (!duesModal || duesModal.mode !== 'unmark-paid') return
+    setDuesModalSubmitting(true)
+    setDuesModalError(null)
+
+    const { userId, month, nextStatus } = duesModal
+    const key = `${userId}-${month}`
+
+    try {
+      setUpdating(key)
+      const updated = await updateMonthlyDueStatus(userId, month, nextStatus!, null)
+      setDues(prev => {
+        const filtered = prev.filter(d => !(d.user_id === userId && d.month === month))
+        return [...filtered, updated]
+      })
+
+      setDuesModal(null)
+    } catch {
+      setDuesModalError('Không thể cập nhật trạng thái. Vui lòng thử lại.')
+    } finally {
+      setDuesModalSubmitting(false)
+      setUpdating(null)
+    }
+  }
+
+  /** Hủy trạng thái paid + xóa giao dịch */
+  const handleUnmarkDeleteTransaction = async () => {
+    if (!duesModal || duesModal.mode !== 'unmark-paid' || !duesModal.linkedTransactionId) return
+    setDuesModalSubmitting(true)
+    setDuesModalError(null)
+
+    const { userId, month, nextStatus, linkedTransactionId } = duesModal
+    const key = `${userId}-${month}`
+
+    try {
+      // Delete the linked transaction
+      await deleteTransaction(linkedTransactionId)
+
+      // Update dues status
+      setUpdating(key)
+      const updated = await updateMonthlyDueStatus(userId, month, nextStatus!, null)
+      setDues(prev => {
+        const filtered = prev.filter(d => !(d.user_id === userId && d.month === month))
+        return [...filtered, updated]
+      })
+
+      setDuesModal(null)
+    } catch {
+      setDuesModalError('Không thể xóa giao dịch. Vui lòng thử lại.')
+    } finally {
+      setDuesModalSubmitting(false)
+      setUpdating(null)
+    }
+  }
+
+  // Summary per month
+  const summary = useMemo(() => {
+    const result: Record<string, { paid: number; unpaid: number; exempt: number }> = {}
+    for (const month of months) {
+      let paid = 0, unpaid = 0, exempt = 0
+      for (const member of filteredMembers) {
+        const due = dues.find(d => d.user_id === member.id && d.month === month)
+        const status = due?.status ?? 'unpaid'
+        if (status === 'paid') paid++
+        else if (status === 'exempt') exempt++
         else unpaid++
       }
-      summary[month] = { paid, unpaid }
+      result[month] = { paid, unpaid, exempt }
     }
-    return { months: filteredMonths, rows, summary }
-  }, [filteredMembers, filteredMonths, duesLookup])
-
-  const formatMonth = (month: string) => {
-    const [year, m] = month.split('-')
-    return `T${parseInt(m)}/${year}`
-  }
-
-  if (allMonths.length === 0) {
-    return (
-      <div className="card" style={{ padding: 20 }}>
-        <p style={{ color: 'var(--text-muted)' }}>Chưa có giao dịch hội phí nào.</p>
-      </div>
-    )
-  }
+    return result
+  }, [months, filteredMembers, dues])
 
   return (
     <div>
+      {/* Filters */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 16, alignItems: 'center' }}>
         <div style={{ position: 'relative', flex: '1 1 180px', maxWidth: 280 }}>
           <span style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none', display: 'flex' }}>
@@ -199,65 +400,288 @@ function MonthlyDuesView({ transactions, members }: { transactions: Transaction[
             style={{ paddingLeft: 32 }}
           />
         </div>
-        <select value={startMonth} onChange={e => setStartMonth(e.target.value)} className="input" style={{ flex: '0 1 auto', width: 'auto', minWidth: 130 }}>
-          <option value="">Từ tháng...</option>
-          {allMonths.map(m => <option key={m} value={m}>{formatMonth(m)}</option>)}
+        <select
+          value={startMonth}
+          onChange={e => {
+            setStartMonth(e.target.value)
+            if (e.target.value > endMonth) setEndMonth(e.target.value)
+          }}
+          className="input"
+          style={{ flex: '0 1 auto', width: 'auto', minWidth: 150 }}
+        >
+          {allAvailableMonths.map(m => <option key={m} value={m}>{formatMonthOption(m)}</option>)}
         </select>
-        <select value={endMonth} onChange={e => setEndMonth(e.target.value)} className="input" style={{ flex: '0 1 auto', width: 'auto', minWidth: 130 }}>
-          <option value="">Đến tháng...</option>
-          {allMonths.map(m => <option key={m} value={m}>{formatMonth(m)}</option>)}
+        <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>đến</span>
+        <select
+          value={endMonth}
+          onChange={e => {
+            setEndMonth(e.target.value)
+            if (e.target.value < startMonth) setStartMonth(e.target.value)
+          }}
+          className="input"
+          style={{ flex: '0 1 auto', width: 'auto', minWidth: 150 }}
+        >
+          {allAvailableMonths.map(m => <option key={m} value={m}>{formatMonthOption(m)}</option>)}
         </select>
       </div>
 
-      <div className="card" style={{ overflow: 'auto', padding: 0 }}>
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th style={{ position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1 }}>Thành viên</th>
-              {matrix.months.map(month => <th key={month} style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{formatMonth(month)}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {matrix.rows.map(row => (
-              <tr key={row.member.id}>
-                <td style={{ position: 'sticky', left: 0, background: 'var(--surface)', fontWeight: 500, whiteSpace: 'nowrap', zIndex: 1 }}>
-                  {row.member.full_name}
-                </td>
-                {matrix.months.map(month => {
-                  const cell = row.cells[month]
+      {/* Legend */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginBottom: 12, fontSize: 12, color: 'var(--text-muted)', alignItems: 'center' }}>
+        <span><span style={{ color: 'var(--win)', fontWeight: 700 }}>✓</span> Đã đóng</span>
+        <span><span style={{ color: 'var(--loss)', fontWeight: 700 }}>✗</span> Chưa đóng</span>
+        <span><span style={{ color: 'var(--text-muted)', fontWeight: 700 }}>—</span> Không tham gia</span>
+        {isAdmin && (
+          <span style={{ marginLeft: 'auto', fontStyle: 'italic' }}>
+            Nhấn để thay đổi trạng thái
+          </span>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="card" style={{ padding: 20 }}>
+          <p style={{ color: 'var(--text-muted)' }}>Đang tải dữ liệu quỹ tháng...</p>
+        </div>
+      ) : months.length === 0 ? (
+        <div className="card" style={{ padding: 20 }}>
+          <p style={{ color: 'var(--text-muted)' }}>Vui lòng chọn khoảng thời gian hợp lệ.</p>
+        </div>
+      ) : (
+        /* Matrix table — scrollable horizontally */
+        <div className="card" style={{ overflowX: 'auto', padding: 0 }}>
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th style={{ position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 2, minWidth: 140 }}>Thành viên</th>
+                {months.map(month => (
+                  <th key={month} style={{ textAlign: 'center', whiteSpace: 'nowrap', minWidth: 70 }}>{formatMonthShort(month)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filteredMembers.map(member => (
+                <tr key={member.id}>
+                  <td style={{ position: 'sticky', left: 0, background: 'var(--surface)', fontWeight: 500, whiteSpace: 'nowrap', zIndex: 1 }}>
+                    {member.full_name}
+                  </td>
+                  {months.map(month => {
+                    const due = dues.find(d => d.user_id === member.id && d.month === month)
+                    const status: DuesStatus = due?.status ?? 'unpaid'
+                    const display = DUES_STATUS_DISPLAY[status]
+                    const key = `${member.id}-${month}`
+                    const isUpdating = updating === key
+
+                    return (
+                      <td key={month} style={{ textAlign: 'center' }}>
+                        {isAdmin ? (
+                          <button
+                            className="btn ghost sm"
+                            onClick={() => handleToggleStatus(member.id, month)}
+                            disabled={isUpdating}
+                            style={{
+                              fontSize: 18,
+                              fontWeight: 700,
+                              color: display.color,
+                              minWidth: 36,
+                              opacity: isUpdating ? 0.5 : 1,
+                            }}
+                          >
+                            {display.label}
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: 18, fontWeight: 700, color: display.color }}>
+                            {display.label}
+                          </span>
+                        )}
+                      </td>
+                    )
+                  })}
+                </tr>
+              ))}
+              {filteredMembers.length === 0 && (
+                <tr>
+                  <td colSpan={months.length + 1} style={{ textAlign: 'center', color: 'var(--text-faint)' }}>
+                    Không tìm thấy thành viên
+                  </td>
+                </tr>
+              )}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td style={{ position: 'sticky', left: 0, background: 'var(--surface)', fontWeight: 600, zIndex: 1 }}>Tổng kết</td>
+                {months.map(month => {
+                  const s = summary[month]
                   return (
-                    <td key={month} style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      {cell.status === 'paid' ? (
-                        <span style={{ color: 'var(--win)' }}>
-                          <div style={{ fontWeight: 600 }}>Đã đóng</div>
-                          <div style={{ fontSize: 12 }}>{fmtVND(cell.amount!)}</div>
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{fmtDate(cell.transactionDate!)}</div>
-                        </span>
-                      ) : (
-                        <span style={{ color: 'var(--loss)', fontWeight: 500 }}>Chưa đóng</span>
-                      )}
+                    <td key={month} style={{ textAlign: 'center', fontSize: 12 }}>
+                      <div style={{ color: 'var(--win)' }}>{s.paid} ✓</div>
+                      <div style={{ color: 'var(--loss)' }}>{s.unpaid} ✗</div>
+                      {s.exempt > 0 && <div style={{ color: 'var(--text-muted)' }}>{s.exempt} —</div>}
                     </td>
                   )
                 })}
               </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td style={{ position: 'sticky', left: 0, background: 'var(--surface)', fontWeight: 600, zIndex: 1 }}>Tổng kết</td>
-              {matrix.months.map(month => {
-                const s = matrix.summary[month]
-                return (
-                  <td key={month} style={{ textAlign: 'center', fontSize: 12 }}>
-                    <div style={{ color: 'var(--win)' }}>{s.paid} đã đóng</div>
-                    <div style={{ color: 'var(--loss)' }}>{s.unpaid} chưa đóng</div>
-                  </td>
-                )
-              })}
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+            </tfoot>
+          </table>
+        </div>
+      )}
+
+      {/* Dues payment confirmation modal */}
+      {duesModal && duesModal.mode === 'mark-paid' && (
+        <div className="modal-backdrop" onClick={() => !duesModalSubmitting && setDuesModal(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 440 }}>
+            <div className="modal-head">
+              <div>
+                <h3 style={{ fontSize: 18 }}>Xác nhận đóng quỹ</h3>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                  {duesModal.memberName} · {formatMonthOption(duesModal.month)}
+                </div>
+              </div>
+              <button className="btn ghost icon" onClick={() => !duesModalSubmitting && setDuesModal(null)}>
+                <Icon name="x" size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="field">
+                <label className="label">Nội dung giao dịch sẽ tạo</label>
+                <div
+                  className="input"
+                  style={{
+                    background: 'var(--surface-2)',
+                    padding: '10px 14px',
+                    fontSize: 14,
+                    fontWeight: 500,
+                    color: 'var(--text)',
+                  }}
+                >
+                  {getDuesModalDescription(duesModal.memberName, duesModal.month)}
+                </div>
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                Chọn <strong>Tạo giao dịch</strong> để tự động tạo khoản thu hội phí, hoặc <strong>Đã tạo thủ công</strong> nếu bạn đã ghi nhận giao dịch trước đó.
+              </div>
+              {duesModalError && (
+                <div
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: 9,
+                    background: 'oklch(0.62 0.20 25 / 0.10)',
+                    color: 'var(--loss)',
+                    fontSize: 13,
+                    fontWeight: 500,
+                    marginTop: 8,
+                  }}
+                >
+                  {duesModalError}
+                </div>
+              )}
+            </div>
+            <div className="modal-foot" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                className="btn"
+                onClick={() => setDuesModal(null)}
+                disabled={duesModalSubmitting}
+              >
+                Hủy
+              </button>
+              <button
+                className="btn"
+                onClick={handleDuesConfirmManual}
+                disabled={duesModalSubmitting}
+                style={{ marginLeft: 'auto' }}
+              >
+                {duesModalSubmitting ? 'Đang xử lý...' : 'Đã tạo thủ công'}
+              </button>
+              <button
+                className="btn primary"
+                onClick={handleDuesCreateTransaction}
+                disabled={duesModalSubmitting}
+              >
+                {duesModalSubmitting ? 'Đang tạo...' : 'Tạo giao dịch'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unmark paid confirmation modal (when linked transaction exists) */}
+      {duesModal && duesModal.mode === 'unmark-paid' && (
+        <div className="modal-backdrop" onClick={() => !duesModalSubmitting && setDuesModal(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 460 }}>
+            <div className="modal-head">
+              <div>
+                <h3 style={{ fontSize: 18, color: 'var(--loss)' }}>Hủy xác nhận đóng quỹ</h3>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                  {duesModal.memberName} · {formatMonthOption(duesModal.month)}
+                </div>
+              </div>
+              <button className="btn ghost icon" onClick={() => !duesModalSubmitting && setDuesModal(null)}>
+                <Icon name="x" size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 9,
+                  background: 'oklch(0.75 0.16 70 / 0.10)',
+                  border: '1px solid oklch(0.75 0.16 70 / 0.25)',
+                  fontSize: 13,
+                  lineHeight: 1.5,
+                }}
+              >
+                <div style={{ fontWeight: 600, marginBottom: 4, color: 'var(--text)' }}>
+                  ⚠️ Khoản đóng quỹ này đang gắn với giao dịch:
+                </div>
+                <div style={{ color: 'var(--text-muted)' }}>
+                  "{duesModal.linkedTransactionDesc}"
+                </div>
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5, marginTop: 12 }}>
+                Bạn muốn <strong>giữ</strong> giao dịch trong sổ sách hay <strong>xóa</strong> luôn giao dịch?
+              </div>
+              {duesModalError && (
+                <div
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: 9,
+                    background: 'oklch(0.62 0.20 25 / 0.10)',
+                    color: 'var(--loss)',
+                    fontSize: 13,
+                    fontWeight: 500,
+                    marginTop: 8,
+                  }}
+                >
+                  {duesModalError}
+                </div>
+              )}
+            </div>
+            <div className="modal-foot" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                className="btn"
+                onClick={() => setDuesModal(null)}
+                disabled={duesModalSubmitting}
+              >
+                Không hủy
+              </button>
+              <button
+                className="btn"
+                onClick={handleUnmarkKeepTransaction}
+                disabled={duesModalSubmitting}
+                style={{ marginLeft: 'auto' }}
+              >
+                {duesModalSubmitting ? 'Đang xử lý...' : 'Giữ giao dịch'}
+              </button>
+              <button
+                className="btn primary"
+                onClick={handleUnmarkDeleteTransaction}
+                disabled={duesModalSubmitting}
+                style={{ background: 'var(--loss)', borderColor: 'var(--loss)' }}
+              >
+                {duesModalSubmitting ? 'Đang xóa...' : 'Xóa giao dịch'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -394,6 +818,12 @@ export default function ReportPage() {
   // Selection state
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
+  // Edit/View/Delete state
+  const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null)
+  const [viewingTransaction, setViewingTransaction] = useState<Transaction | null>(null)
+  const [deletingTransaction, setDeletingTransaction] = useState<Transaction | null>(null)
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false)
+
   // Load data
   const loadData = useCallback(async () => {
     try {
@@ -494,6 +924,21 @@ export default function ReportPage() {
     })
   }
 
+  // Delete handler
+  const handleDeleteTransaction = async () => {
+    if (!deletingTransaction) return
+    setDeleteSubmitting(true)
+    try {
+      await deleteTransaction(deletingTransaction.id)
+      setAllTransactions(prev => prev.filter(t => t.id !== deletingTransaction.id))
+      setDeletingTransaction(null)
+    } catch {
+      // ignore
+    } finally {
+      setDeleteSubmitting(false)
+    }
+  }
+
   // Loading state
   if (loading) {
     return (
@@ -570,7 +1015,7 @@ export default function ReportPage() {
 
         {/* Dues tab */}
         {activeTab === 'dues' && (
-          <MonthlyDuesView transactions={allTransactions} members={members} />
+          <MonthlyDuesView members={members} isAdmin={isAdmin} />
         )}
 
         {/* Contributions tab */}
@@ -691,13 +1136,11 @@ export default function ReportPage() {
                       />
                     </th>
                   )}
-                  <th>Mã GD</th>
                   <th>Ngày</th>
                   <th>Nội dung</th>
                   <th>Phân loại</th>
                   <th>Loại</th>
                   <th style={{ textAlign: 'right' }}>Số tiền</th>
-                  <th>Người tạo</th>
                   {isAdmin && <th style={{ width: 100 }}></th>}
                 </tr>
               </thead>
@@ -705,7 +1148,7 @@ export default function ReportPage() {
                 {paginatedTransactions.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={isAdmin ? 9 : 7}
+                      colSpan={isAdmin ? 7 : 5}
                       style={{ textAlign: 'center', color: 'var(--text-faint)', padding: 40 }}
                     >
                       Không có giao dịch nào phù hợp với bộ lọc
@@ -725,16 +1168,6 @@ export default function ReportPage() {
                             />
                           </td>
                         )}
-                        <td
-                          className="tabular"
-                          style={{
-                            color: 'var(--text-faint)',
-                            fontSize: 12,
-                            fontFamily: 'ui-monospace, monospace',
-                          }}
-                        >
-                          {t.id.slice(0, 8)}
-                        </td>
                         <td className="tabular" style={{ fontSize: 13 }}>
                           {fmtDate(t.transaction_date)}
                         </td>
@@ -770,19 +1203,16 @@ export default function ReportPage() {
                           {t.type === 'INCOME' ? '+' : '-'}
                           {fmtVND(t.amount)}
                         </td>
-                        <td style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                          {t.created_by.slice(0, 8)}
-                        </td>
                         {isAdmin && (
                           <td>
                             <div style={{ display: 'flex', gap: 4 }}>
-                              <button className="btn ghost sm icon">
+                              <button className="btn ghost sm icon" onClick={() => setViewingTransaction(t)}>
                                 <Icon name="eye" size={14} />
                               </button>
-                              <button className="btn ghost sm icon">
+                              <button className="btn ghost sm icon" onClick={() => setEditingTransaction(t)}>
                                 <Icon name="edit" size={14} />
                               </button>
-                              <button className="btn ghost sm icon">
+                              <button className="btn ghost sm icon" onClick={() => setDeletingTransaction(t)}>
                                 <Icon name="trash" size={14} />
                               </button>
                             </div>
@@ -835,6 +1265,127 @@ export default function ReportPage() {
           </div>
         </div>
           </>
+        )}
+
+        {/* Edit Transaction Modal */}
+        <AddTransactionModal
+          open={!!editingTransaction}
+          onClose={() => setEditingTransaction(null)}
+          onSuccess={loadData}
+          editTransaction={editingTransaction}
+        />
+
+        {/* View Transaction Modal */}
+        {viewingTransaction && (
+          <div className="modal-backdrop" onClick={() => setViewingTransaction(null)}>
+            <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 480 }}>
+              <div className="modal-head">
+                <div>
+                  <h3 style={{ fontSize: 18 }}>Chi tiết giao dịch</h3>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                    Mã: {viewingTransaction.id.slice(0, 8)}
+                  </div>
+                </div>
+                <button className="btn ghost icon" onClick={() => setViewingTransaction(null)}>
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+              <div className="modal-body">
+                <div style={{ display: 'grid', gap: 12 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loại</span>
+                    <span className={`chip ${viewingTransaction.type === 'INCOME' ? 'win' : 'loss'}`}>
+                      {viewingTransaction.type === 'INCOME' ? 'Thu' : 'Chi'}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>Số tiền</span>
+                    <span className="tabular" style={{ fontWeight: 700, fontSize: 18, color: viewingTransaction.type === 'INCOME' ? 'var(--win)' : 'var(--loss)' }}>
+                      {viewingTransaction.type === 'INCOME' ? '+' : '-'}{fmtVND(viewingTransaction.amount)}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>Nội dung</span>
+                    <span style={{ fontWeight: 500 }}>{viewingTransaction.description}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>Phân loại</span>
+                    <span>{viewingTransaction.category || 'Khác'}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>Ngày</span>
+                    <span className="tabular">{fmtDate(viewingTransaction.transaction_date)}</span>
+                  </div>
+                  {viewingTransaction.receipt_url && (
+                    <div style={{ marginTop: 8 }}>
+                      <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 8 }}>Ảnh minh chứng</div>
+                      <img
+                        src={viewingTransaction.receipt_url}
+                        alt="Minh chứng"
+                        style={{
+                          maxWidth: '100%',
+                          maxHeight: 300,
+                          borderRadius: 9,
+                          border: '1px solid var(--border)',
+                          objectFit: 'contain',
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="modal-foot">
+                <button className="btn" onClick={() => setViewingTransaction(null)}>Đóng</button>
+                {isAdmin && (
+                  <button className="btn primary" onClick={() => { setEditingTransaction(viewingTransaction); setViewingTransaction(null) }}>
+                    <Icon name="edit" size={14} /> Sửa
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Delete Confirmation Modal */}
+        {deletingTransaction && (
+          <div className="modal-backdrop" onClick={() => !deleteSubmitting && setDeletingTransaction(null)}>
+            <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 400 }}>
+              <div className="modal-head">
+                <div>
+                  <h3 style={{ fontSize: 18, color: 'var(--loss)' }}>Xóa giao dịch</h3>
+                </div>
+                <button className="btn ghost icon" onClick={() => !deleteSubmitting && setDeletingTransaction(null)}>
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+              <div className="modal-body">
+                <p style={{ fontSize: 14, lineHeight: 1.5 }}>
+                  Bạn có chắc muốn xóa giao dịch <strong>"{deletingTransaction.description}"</strong> ({fmtVND(deletingTransaction.amount)})?
+                </p>
+                {deletingTransaction.receipt_url && (
+                  <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 8 }}>
+                    Ảnh minh chứng đính kèm cũng sẽ bị xóa.
+                  </p>
+                )}
+                <p style={{ fontSize: 13, color: 'var(--loss)', marginTop: 8 }}>
+                  Hành động này không thể hoàn tác.
+                </p>
+              </div>
+              <div className="modal-foot">
+                <button className="btn" onClick={() => setDeletingTransaction(null)} disabled={deleteSubmitting}>
+                  Hủy
+                </button>
+                <button
+                  className="btn primary"
+                  onClick={handleDeleteTransaction}
+                  disabled={deleteSubmitting}
+                  style={{ background: 'var(--loss)', borderColor: 'var(--loss)' }}
+                >
+                  {deleteSubmitting ? 'Đang xóa...' : 'Xóa giao dịch'}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </>

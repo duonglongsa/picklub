@@ -30,8 +30,10 @@ export type IconName =
   | 'edit'
   | 'trash'
   | 'chevron-right'
+  | 'chevron-left'
   | 'chevron-down'
   | 'sparkle'
+  | 'upload'
 
 export interface IconProps {
   name: IconName
@@ -242,6 +244,12 @@ export function Icon({ name, size = 18, stroke = 1.75 }: IconProps) {
           <path d="M9 6l6 6-6 6" />
         </svg>
       )
+    case 'chevron-left':
+      return (
+        <svg {...props}>
+          <path d="M15 6l-6 6 6 6" />
+        </svg>
+      )
     case 'chevron-down':
       return (
         <svg {...props}>
@@ -252,6 +260,12 @@ export function Icon({ name, size = 18, stroke = 1.75 }: IconProps) {
       return (
         <svg {...props}>
           <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8" />
+        </svg>
+      )
+    case 'upload':
+      return (
+        <svg {...props}>
+          <path d="M12 15V3M7 8l5-5 5 5M5 21h14" />
         </svg>
       )
     default:

@@ -107,15 +107,6 @@ export default function RecordMatchPage() {
     return null
   }, [validSets.length, teamAWins, teamBWins])
 
-  // All selected player IDs
-  const allSelectedIds = useMemo(() => {
-    const ids = [teamA1, teamB1]
-    if (type === 'doubles') {
-      ids.push(teamA2, teamB2)
-    }
-    return ids.filter(Boolean)
-  }, [type, teamA1, teamA2, teamB1, teamB2])
-
   // Validation
   const validationError = useMemo(() => {
     if (!user?.id) return 'Chưa đăng nhập'
@@ -229,45 +220,53 @@ export default function RecordMatchPage() {
     setError(null)
   }
 
-  // Helper: get players not already selected (for dropdown filtering)
-  const getAvailablePlayers = (currentId: string) => {
-    const otherSelected = allSelectedIds.filter((id) => id !== currentId)
-    return players.filter((p) => !otherSelected.includes(p.id))
-  }
+  // Check if a player is already selected in another slot
+  const isDuplicate = useCallback(
+    (playerId: string, currentSlot: string) => {
+      if (!playerId) return false
+      const slots: Record<string, string> = { teamA1, teamA2, teamB1, teamB2 }
+      return Object.entries(slots).some(
+        ([slot, id]) => slot !== currentSlot && id === playerId
+      )
+    },
+    [teamA1, teamA2, teamB1, teamB2]
+  )
 
-  // Player selector component
+  // Player selector component — shows all players, marks duplicates
   const PlayerSelect = ({
     value,
     onChange,
     label,
-    excludeId,
+    slot,
   }: {
     value: string
     onChange: (v: string) => void
     label: string
-    excludeId?: string
+    slot: string
   }) => {
-    const available = excludeId
-      ? getAvailablePlayers(value).filter((p) => p.id !== excludeId)
-      : getAvailablePlayers(value)
+    const duplicate = isDuplicate(value, slot)
 
     return (
       <div>
         <label className="label">{label}</label>
-        <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+        <select
+          className="input"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          style={duplicate ? { borderColor: 'var(--loss)' } : undefined}
+        >
           <option value="">-- Chọn người chơi --</option>
-          {available.map((p) => (
+          {players.map((p) => (
             <option key={p.id} value={p.id}>
               {p.full_name} ({p.elo_rating})
             </option>
           ))}
-          {/* Keep current selection visible even if filtered */}
-          {value && !available.find((p) => p.id === value) && (
-            <option value={value}>
-              {findPlayer(value)?.full_name ?? 'Unknown'} ({findPlayer(value)?.elo_rating ?? '?'})
-            </option>
-          )}
         </select>
+        {duplicate && (
+          <div style={{ fontSize: 12, color: 'var(--loss)', marginTop: 4 }}>
+            Người chơi đã được chọn ở vị trí khác
+          </div>
+        )}
       </div>
     )
   }
@@ -372,7 +371,7 @@ export default function RecordMatchPage() {
             {/* Team A */}
             <div className="team-panel">
               <div className="label team-panel-label">Đội A</div>
-              <PlayerSelect value={teamA1} onChange={setTeamA1} label="Người chơi 1" />
+              <PlayerSelect value={teamA1} onChange={setTeamA1} label="Người chơi 1" slot="teamA1" />
               {teamA1 && findPlayer(teamA1) && (
                 <div style={{ marginTop: 4 }}>
                   <TierBadge elo={findPlayer(teamA1)!.elo_rating} />
@@ -380,7 +379,7 @@ export default function RecordMatchPage() {
               )}
               {type === 'doubles' && (
                 <div style={{ marginTop: 8 }}>
-                  <PlayerSelect value={teamA2} onChange={setTeamA2} label="Người chơi 2" />
+                  <PlayerSelect value={teamA2} onChange={setTeamA2} label="Người chơi 2" slot="teamA2" />
                   {teamA2 && findPlayer(teamA2) && (
                     <div style={{ marginTop: 4 }}>
                       <TierBadge elo={findPlayer(teamA2)!.elo_rating} />
@@ -414,7 +413,7 @@ export default function RecordMatchPage() {
               }}
             >
               <div className="label">Đội B</div>
-              <PlayerSelect value={teamB1} onChange={setTeamB1} label="Người chơi 1" />
+              <PlayerSelect value={teamB1} onChange={setTeamB1} label="Người chơi 1" slot="teamB1" />
               {teamB1 && findPlayer(teamB1) && (
                 <div style={{ marginTop: 4 }}>
                   <TierBadge elo={findPlayer(teamB1)!.elo_rating} />
@@ -422,7 +421,7 @@ export default function RecordMatchPage() {
               )}
               {type === 'doubles' && (
                 <div style={{ marginTop: 8 }}>
-                  <PlayerSelect value={teamB2} onChange={setTeamB2} label="Người chơi 2" />
+                  <PlayerSelect value={teamB2} onChange={setTeamB2} label="Người chơi 2" slot="teamB2" />
                   {teamB2 && findPlayer(teamB2) && (
                     <div style={{ marginTop: 4 }}>
                       <TierBadge elo={findPlayer(teamB2)!.elo_rating} />

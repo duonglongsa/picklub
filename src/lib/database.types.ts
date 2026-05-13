@@ -170,6 +170,7 @@ export interface Database {
           transaction_date: string
           created_by: string
           paid_by: string | null
+          receipt_url: string | null
           created_at: string
         }
         Insert: {
@@ -181,6 +182,7 @@ export interface Database {
           transaction_date: string
           created_by: string
           paid_by?: string | null
+          receipt_url?: string | null
           created_at?: string
         }
         Update: {
@@ -192,6 +194,7 @@ export interface Database {
           transaction_date?: string
           created_by?: string
           paid_by?: string | null
+          receipt_url?: string | null
           created_at?: string
         }
         Relationships: [
@@ -207,6 +210,58 @@ export interface Database {
             columns: ['paid_by']
             isOneToOne: false
             referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      monthly_dues: {
+        Row: {
+          id: string
+          user_id: string
+          month: string
+          status: DuesStatus
+          transaction_id: string | null
+          updated_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          month: string
+          status?: DuesStatus
+          transaction_id?: string | null
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          month?: string
+          status?: DuesStatus
+          transaction_id?: string | null
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'monthly_dues_user_id_fkey'
+            columns: ['user_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'monthly_dues_updated_by_fkey'
+            columns: ['updated_by']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'monthly_dues_transaction_id_fkey'
+            columns: ['transaction_id']
+            isOneToOne: false
+            referencedRelation: 'transactions'
             referencedColumns: ['id']
           },
         ]
@@ -300,6 +355,10 @@ export interface Database {
   }
 }
 
+// ============ Monthly Dues Status ============
+
+export type DuesStatus = 'paid' | 'unpaid' | 'exempt'
+
 // ============ Convenience Type Helpers ============
 
 export type Tables<T extends keyof Database['public']['Tables']> =
@@ -316,3 +375,13 @@ export type Match = Tables<'matches'>
 export type MatchPlayer = Tables<'match_players'>
 export type MatchSet = Tables<'match_sets'>
 export type Transaction = Tables<'transactions'>
+
+export interface MonthlyDue {
+  id: string
+  user_id: string
+  month: string
+  status: DuesStatus
+  transaction_id: string | null
+  updated_by: string | null
+  updated_at: string
+}

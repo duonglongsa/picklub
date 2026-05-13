@@ -4,7 +4,7 @@ import { TierBadge } from '../components/TierBadge'
 import { Sparkline } from '../components/Sparkline'
 import { Icon } from '../components/Icon'
 import { useAuth } from '../contexts/AuthContext'
-import { getLeaderboard } from '../services/leaderboard'
+import { getLeaderboard, getEloHistory } from '../services/leaderboard'
 import type { LeaderboardEntry } from '../services/leaderboard'
 
 const PODIUM_STYLES = [
@@ -23,20 +23,10 @@ function getInitials(name: string): string {
     .toUpperCase()
 }
 
-function generateSparklinePoints(elo: number, totalMatches: number) {
-  const points = []
-  for (let i = 0; i < 8; i++) {
-    points.push({
-      x: i,
-      y: elo - 30 + Math.sin(i * 1.3 + totalMatches) * 18 + i * 4,
-    })
-  }
-  return points
-}
-
 export default function LeaderboardPage() {
   const { user } = useAuth()
   const [entries, setEntries] = useState<LeaderboardEntry[]>([])
+  const [eloHistory, setEloHistory] = useState<Map<string, { elo_after: number; played_at: string }[]>>(new Map())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [mode, setMode] = useState<'singles' | 'doubles'>('singles')
@@ -49,9 +39,13 @@ export default function LeaderboardPage() {
       try {
         setLoading(true)
         setError(null)
-        const data = await getLeaderboard()
+        const [data, history] = await Promise.all([
+          getLeaderboard(),
+          getEloHistory(10),
+        ])
         if (!cancelled) {
           setEntries(data)
+          setEloHistory(history)
         }
       } catch (err) {
         if (!cancelled) {
@@ -261,11 +255,12 @@ export default function LeaderboardPage() {
                     entry.total_matches > 0
                       ? Math.round((entry.wins / entry.total_matches) * 100)
                       : 0
-                  const points = generateSparklinePoints(
-                    entry.elo_rating,
-                    entry.total_matches
-                  )
+                  const history = eloHistory.get(entry.user_id) ?? []
+                  const points = history.length >= 2
+                    ? history.map((h, i) => ({ x: i, y: h.elo_after }))
+                    : [{ x: 0, y: entry.elo_rating }, { x: 1, y: entry.elo_rating }]
                   const streakIsWin = entry.current_streak.startsWith('W')
+                  const trendUp = points.length >= 2 && points[points.length - 1].y >= points[0].y
 
                   return (
                     <tr
@@ -339,7 +334,7 @@ export default function LeaderboardPage() {
                         <Sparkline
                           points={points}
                           color={
-                            streakIsWin ? 'var(--win)' : 'var(--loss)'
+                            trendUp ? 'var(--win)' : 'var(--loss)'
                           }
                           width={100}
                           height={30}

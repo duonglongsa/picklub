@@ -342,6 +342,41 @@ export async function getMembers(): Promise<Profile[]> {
   return data ?? []
 }
 
+/**
+ * Lấy lịch sử ELO gần nhất của tất cả thành viên (tối đa N trận gần nhất mỗi người).
+ * Trả về map: user_id → mảng { elo_after, played_at } sắp xếp theo thời gian tăng dần.
+ */
+export async function getEloHistory(
+  limit: number = 10
+): Promise<Map<string, { elo_after: number; played_at: string }[]>> {
+  const { data, error } = await supabase
+    .from('match_players')
+    .select('user_id, elo_after, matches!inner(played_at)')
+
+  if (error) throw error
+
+  // Group by user_id
+  const userHistory = new Map<string, { elo_after: number; played_at: string }[]>()
+  if (data) {
+    for (const row of data) {
+      const playedAt = (row.matches as unknown as { played_at: string }).played_at
+      const list = userHistory.get(row.user_id) ?? []
+      list.push({ elo_after: row.elo_after, played_at: playedAt })
+      userHistory.set(row.user_id, list)
+    }
+  }
+
+  // Sort each user's history by played_at ASC and keep only the last N entries
+  for (const [userId, history] of userHistory) {
+    history.sort((a, b) => new Date(a.played_at).getTime() - new Date(b.played_at).getTime())
+    if (history.length > limit) {
+      userHistory.set(userId, history.slice(-limit))
+    }
+  }
+
+  return userHistory
+}
+
 // ============ Helpers ============
 
 /**
