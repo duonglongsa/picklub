@@ -6,6 +6,7 @@ export type IconName =
   | 'plus-circle'
   | 'history'
   | 'user'
+  | 'users'
   | 'wallet'
   | 'chart'
   | 'settings'
@@ -87,6 +88,14 @@ export function Icon({ name, size = 18, stroke = 1.75 }: IconProps) {
         <svg {...props}>
           <circle cx="12" cy="8" r="4" />
           <path d="M4 21a8 8 0 0 1 16 0" />
+        </svg>
+      )
+    case 'users':
+      return (
+        <svg {...props}>
+          <circle cx="9" cy="7" r="3.5" />
+          <path d="M2 21a7 7 0 0 1 14 0" />
+          <path d="M16 3.1a3.5 3.5 0 0 1 0 6.8M22 21a7 7 0 0 0-5.3-6.8" />
         </svg>
       )
     case 'wallet':

@@ -1,10 +1,12 @@
 import { Navigate, Outlet } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import { useClub } from '../contexts/ClubContext'
 
 export default function AdminRoute() {
-  const { user, profile, loading } = useAuth()
+  const { user, loading } = useAuth()
+  const { isAdmin, loading: clubLoading } = useClub()
 
-  if (loading) {
+  if (loading || clubLoading) {
     return (
       <div className="loading-screen" style={{ display: 'grid', placeItems: 'center', minHeight: '100vh' }}>
         <div className="loading-spinner" aria-label="Đang tải...">Đang tải...</div>
@@ -16,7 +18,7 @@ export default function AdminRoute() {
     return <Navigate to="/login" replace />
   }
 
-  if (profile?.role !== 'ADMIN') {
+  if (!isAdmin) {
     return (
       <div className="unauthorized-screen" style={{ display: 'grid', placeItems: 'center', minHeight: '100vh' }}>
         <div style={{ textAlign: 'center' }}>

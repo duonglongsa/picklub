@@ -80,8 +80,9 @@ export interface MatchWithPlayers {
  * Ghi nhận trận đấu bằng cách gọi database function `record_match`.
  * Trận đấu sẽ ở trạng thái PENDING cho đến khi admin duyệt.
  */
-export async function recordMatch(params: RecordMatchParams): Promise<RecordMatchResult> {
+export async function recordMatch(params: RecordMatchParams & { clubId: string }): Promise<RecordMatchResult> {
   const { data, error } = await supabase.rpc('record_match', {
+    p_club_id: params.clubId,
     p_mode: params.mode,
     p_team_a_ids: params.team_a_player_ids,
     p_team_b_ids: params.team_b_player_ids,
@@ -137,7 +138,7 @@ export async function rejectMatch(matchId: string): Promise<{ match_id: string; 
 /**
  * Lấy danh sách trận đấu chờ duyệt (cho admin).
  */
-export async function getPendingMatches(): Promise<MatchWithPlayers[]> {
+export async function getPendingMatches(clubId: string): Promise<MatchWithPlayers[]> {
   const { data: matches, error } = await supabase
     .from('matches')
     .select(
@@ -151,6 +152,7 @@ export async function getPendingMatches(): Promise<MatchWithPlayers[]> {
          id, match_id, set_number, team_a_score, team_b_score
        )`
     )
+    .eq('club_id', clubId)
     .eq('status', 'PENDING')
     .order('created_at', { ascending: false })
 
@@ -166,6 +168,7 @@ export async function getPendingMatches(): Promise<MatchWithPlayers[]> {
  */
 export async function getMatchHistory(
   userId: string,
+  clubId: string,
   filters?: MatchFilters
 ): Promise<MatchWithPlayers[]> {
   // 1. Query match_players for this user to get their match IDs
@@ -209,6 +212,7 @@ export async function getMatchHistory(
          id, match_id, set_number, team_a_score, team_b_score
        )`
     )
+    .eq('club_id', clubId)
     .in('id', matchIds)
     .order('played_at', { ascending: false })
 
@@ -242,7 +246,7 @@ export async function getMatchHistory(
  * Lấy tất cả trận đấu của CLB, hỗ trợ filter theo mode và date range.
  * Trả về matches kèm tất cả match_players và profile info.
  */
-export async function getAllClubMatches(filters?: MatchFilters): Promise<MatchWithPlayers[]> {
+export async function getAllClubMatches(clubId: string, filters?: MatchFilters): Promise<MatchWithPlayers[]> {
   let matchesQuery = supabase
     .from('matches')
     .select(
@@ -256,6 +260,7 @@ export async function getAllClubMatches(filters?: MatchFilters): Promise<MatchWi
          id, match_id, set_number, team_a_score, team_b_score
        )`
     )
+    .eq('club_id', clubId)
     .order('played_at', { ascending: false })
 
   if (filters?.mode) {
@@ -283,7 +288,7 @@ export async function getAllClubMatches(filters?: MatchFilters): Promise<MatchWi
  * Lấy các trận đấu gần nhất của CLB cho dashboard.
  * Chỉ lấy trận đã được duyệt.
  */
-export async function getRecentClubMatches(limit: number): Promise<MatchWithPlayers[]> {
+export async function getRecentClubMatches(clubId: string, limit: number): Promise<MatchWithPlayers[]> {
   const { data: matches, error } = await supabase
     .from('matches')
     .select(
@@ -297,6 +302,7 @@ export async function getRecentClubMatches(limit: number): Promise<MatchWithPlay
          id, match_id, set_number, team_a_score, team_b_score
        )`
     )
+    .eq('club_id', clubId)
     .eq('status', 'APPROVED')
     .order('played_at', { ascending: false })
     .limit(limit)

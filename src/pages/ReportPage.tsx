@@ -2,12 +2,15 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { PageHeader } from '../components/PageHeader'
 import { Icon } from '../components/Icon'
 import { AddTransactionModal } from '../components/AddTransactionModal'
+import { NoClubPrompt } from '../components/NoClubPrompt'
 import { getTransactions, getMonthlyDues, updateMonthlyDueStatus, createTransaction, deleteTransaction } from '../services/finance'
 import { getMembers } from '../services/leaderboard'
 import { parseDescription } from '../utils/descriptionParser'
 import { fmtVND, fmtDate } from '../utils/formatters'
 import { useAuth } from '../contexts/AuthContext'
-import type { Transaction, Profile, DuesStatus, MonthlyDue } from '../lib/database.types'
+import { useClub } from '../contexts/ClubContext'
+import type { Transaction, DuesStatus, MonthlyDue } from '../lib/database.types'
+import type { MemberWithProfile } from '../services/memberships'
 
 // ============ Constants ============
 
@@ -126,7 +129,7 @@ function formatMonthShort(month: string): string {
 
 // ============ MonthlyDuesView Component ============
 
-function MonthlyDuesView({ members, isAdmin }: { members: Profile[]; isAdmin: boolean }) {
+function MonthlyDuesView({ members, isAdmin, clubId }: { members: MemberWithProfile[]; isAdmin: boolean; clubId: string }) {
   const allAvailableMonths = useMemo(() => getAllAvailableMonths(), [])
 
   // Default: show current month only
@@ -153,21 +156,21 @@ function MonthlyDuesView({ members, isAdmin }: { members: Profile[]; isAdmin: bo
   }, [allAvailableMonths, startMonth, endMonth])
 
   const loadDues = useCallback(async () => {
-    if (months.length === 0) {
+    if (months.length === 0 || !clubId) {
       setDues([])
       setLoading(false)
       return
     }
     try {
       setLoading(true)
-      const allDues = await Promise.all(months.map(m => getMonthlyDues(m)))
+      const allDues = await Promise.all(months.map(m => getMonthlyDues(clubId, m)))
       setDues(allDues.flat())
     } catch {
       // silently fail
     } finally {
       setLoading(false)
     }
-  }, [months])
+  }, [months, clubId])
 
   useEffect(() => {
     loadDues()
@@ -205,7 +208,7 @@ function MonthlyDuesView({ members, isAdmin }: { members: Profile[]; isAdmin: bo
     const currentIndex = DUES_CYCLE.indexOf(currentStatus)
     const nextStatus = DUES_CYCLE[(currentIndex + 1) % DUES_CYCLE.length]
 
-    const member = members.find(m => m.id === userId)
+    const member = members.find(m => m.user_id === userId)
     const memberName = member?.full_name ?? 'Thành viên'
 
     // If transitioning to "paid", show payment confirmation modal
@@ -235,7 +238,7 @@ function MonthlyDuesView({ members, isAdmin }: { members: Profile[]; isAdmin: bo
     setUpdating(key)
 
     try {
-      const updated = await updateMonthlyDueStatus(userId, month, nextStatus, null)
+      const updated = await updateMonthlyDueStatus(clubId, userId, month, nextStatus, null)
       setDues(prev => {
         const filtered = prev.filter(d => !(d.user_id === userId && d.month === month))
         return [...filtered, updated]
@@ -260,16 +263,17 @@ function MonthlyDuesView({ members, isAdmin }: { members: Profile[]; isAdmin: bo
       // Create the transaction
       const tx = await createTransaction({
         description: getDuesModalDescription(memberName, month),
-        amount: 100000, // Default dues amount — admin can edit later
+        amount: 400000, // Default dues amount — admin can edit later
         type: 'INCOME',
         category: 'Hội phí',
         transaction_date: new Date().toISOString().slice(0, 10),
         paid_by: userId,
+        clubId,
       })
 
       // Mark as paid with linked transaction
       setUpdating(key)
-      const updated = await updateMonthlyDueStatus(userId, month, 'paid', tx.id)
+      const updated = await updateMonthlyDueStatus(clubId, userId, month, 'paid', tx.id)
       setDues(prev => {
         const filtered = prev.filter(d => !(d.user_id === userId && d.month === month))
         return [...filtered, updated]
@@ -295,7 +299,7 @@ function MonthlyDuesView({ members, isAdmin }: { members: Profile[]; isAdmin: bo
 
     try {
       setUpdating(key)
-      const updated = await updateMonthlyDueStatus(userId, month, 'paid')
+      const updated = await updateMonthlyDueStatus(clubId, userId, month, 'paid')
       setDues(prev => {
         const filtered = prev.filter(d => !(d.user_id === userId && d.month === month))
         return [...filtered, updated]
@@ -321,7 +325,7 @@ function MonthlyDuesView({ members, isAdmin }: { members: Profile[]; isAdmin: bo
 
     try {
       setUpdating(key)
-      const updated = await updateMonthlyDueStatus(userId, month, nextStatus!, null)
+      const updated = await updateMonthlyDueStatus(clubId, userId, month, nextStatus!, null)
       setDues(prev => {
         const filtered = prev.filter(d => !(d.user_id === userId && d.month === month))
         return [...filtered, updated]
@@ -351,7 +355,7 @@ function MonthlyDuesView({ members, isAdmin }: { members: Profile[]; isAdmin: bo
 
       // Update dues status
       setUpdating(key)
-      const updated = await updateMonthlyDueStatus(userId, month, nextStatus!, null)
+      const updated = await updateMonthlyDueStatus(clubId, userId, month, nextStatus!, null)
       setDues(prev => {
         const filtered = prev.filter(d => !(d.user_id === userId && d.month === month))
         return [...filtered, updated]
@@ -372,7 +376,7 @@ function MonthlyDuesView({ members, isAdmin }: { members: Profile[]; isAdmin: bo
     for (const month of months) {
       let paid = 0, unpaid = 0, exempt = 0
       for (const member of filteredMembers) {
-        const due = dues.find(d => d.user_id === member.id && d.month === month)
+        const due = dues.find(d => d.user_id === member.user_id && d.month === month)
         const status = due?.status ?? 'unpaid'
         if (status === 'paid') paid++
         else if (status === 'exempt') exempt++
@@ -459,15 +463,15 @@ function MonthlyDuesView({ members, isAdmin }: { members: Profile[]; isAdmin: bo
             </thead>
             <tbody>
               {filteredMembers.map(member => (
-                <tr key={member.id}>
+                <tr key={member.user_id}>
                   <td style={{ position: 'sticky', left: 0, background: 'var(--surface)', fontWeight: 500, whiteSpace: 'nowrap', zIndex: 1 }}>
                     {member.full_name}
                   </td>
                   {months.map(month => {
-                    const due = dues.find(d => d.user_id === member.id && d.month === month)
+                    const due = dues.find(d => d.user_id === member.user_id && d.month === month)
                     const status: DuesStatus = due?.status ?? 'unpaid'
                     const display = DUES_STATUS_DISPLAY[status]
-                    const key = `${member.id}-${month}`
+                    const key = `${member.user_id}-${month}`
                     const isUpdating = updating === key
 
                     return (
@@ -475,7 +479,7 @@ function MonthlyDuesView({ members, isAdmin }: { members: Profile[]; isAdmin: bo
                         {isAdmin ? (
                           <button
                             className="btn ghost sm"
-                            onClick={() => handleToggleStatus(member.id, month)}
+                            onClick={() => handleToggleStatus(member.user_id, month)}
                             disabled={isUpdating}
                             style={{
                               fontSize: 18,
@@ -688,22 +692,22 @@ function MonthlyDuesView({ members, isAdmin }: { members: Profile[]; isAdmin: bo
 
 // ============ ContributionsView Component ============
 
-function ContributionsView({ transactions, members }: { transactions: Transaction[]; members: Profile[] }) {
+function ContributionsView({ transactions, members }: { transactions: Transaction[]; members: MemberWithProfile[] }) {
   const [categoryFilter, setCategoryFilter] = useState('')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
 
   const memberMap = useMemo(() => {
-    const map = new Map<string, Profile>()
-    for (const m of members) map.set(m.id, m)
+    const map = new Map<string, MemberWithProfile>()
+    for (const m of members) map.set(m.user_id, m)
     return map
   }, [members])
 
   const getPayerName = useCallback((tx: Transaction): string => {
     if (tx.paid_by) {
-      const profile = memberMap.get(tx.paid_by)
-      if (profile) return profile.full_name
+      const member = memberMap.get(tx.paid_by)
+      if (member) return member.full_name
     }
     return parseDescription(tx.description).memberName
   }, [memberMap])
@@ -796,7 +800,9 @@ function ContributionsView({ transactions, members }: { transactions: Transactio
 export default function ReportPage() {
   // Auth
   const { profile } = useAuth()
+  const { activeClub } = useClub()
   const isAdmin = profile?.role === 'ADMIN'
+  const clubId = activeClub?.club.id ?? ''
 
   // Tab state
   const [activeTab, setActiveTab] = useState<ReportTab>('report')
@@ -808,7 +814,7 @@ export default function ReportPage() {
 
   // Data state
   const [allTransactions, setAllTransactions] = useState<Transaction[]>([])
-  const [members, setMembers] = useState<Profile[]>([])
+  const [members, setMembers] = useState<MemberWithProfile[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -826,13 +832,14 @@ export default function ReportPage() {
 
   // Load data
   const loadData = useCallback(async () => {
+    if (!clubId) return
     try {
       setLoading(true)
       setError(null)
 
       const [txData, memberData] = await Promise.all([
-        getTransactions(),
-        getMembers(),
+        getTransactions(clubId),
+        getMembers(clubId),
       ])
 
       setAllTransactions(txData)
@@ -842,7 +849,7 @@ export default function ReportPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [clubId])
 
   useEffect(() => {
     loadData()
@@ -939,6 +946,18 @@ export default function ReportPage() {
     }
   }
 
+  // No club selected
+  if (!activeClub) {
+    return (
+      <>
+        <PageHeader title="Báo cáo tài chính" sub="Chọn câu lạc bộ để xem báo cáo" />
+        <div className="page-body">
+          <NoClubPrompt />
+        </div>
+      </>
+    )
+  }
+
   // Loading state
   if (loading) {
     return (
@@ -1015,7 +1034,7 @@ export default function ReportPage() {
 
         {/* Dues tab */}
         {activeTab === 'dues' && (
-          <MonthlyDuesView members={members} isAdmin={isAdmin} />
+          <MonthlyDuesView members={members} isAdmin={isAdmin} clubId={clubId} />
         )}
 
         {/* Contributions tab */}
@@ -1273,6 +1292,7 @@ export default function ReportPage() {
           onClose={() => setEditingTransaction(null)}
           onSuccess={loadData}
           editTransaction={editingTransaction}
+          clubId={clubId}
         />
 
         {/* View Transaction Modal */}

@@ -14,6 +14,9 @@ import ProfilePage from './pages/ProfilePage'
 import FinancePage from './pages/FinancePage'
 import ReportPage from './pages/ReportPage'
 import MatchApprovalPage from './pages/MatchApprovalPage'
+import ClubDiscoveryPage from './pages/ClubDiscoveryPage'
+import CreateClubPage from './pages/CreateClubPage'
+import MemberManagementPage from './pages/MemberManagementPage'
 
 function Layout() {
   const [dark, setDark] = useState(() => {
@@ -65,6 +68,11 @@ export default function App() {
 
               {/* Admin routes */}
               <Route path="/match-approval" element={<MatchApprovalPage />} />
+              <Route path="/members" element={<MemberManagementPage />} />
+
+              {/* Club routes */}
+              <Route path="/clubs" element={<ClubDiscoveryPage />} />
+              <Route path="/clubs/create" element={<CreateClubPage />} />
 
             </Route>
           </Route>

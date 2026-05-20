@@ -5,6 +5,7 @@ import { PlayerChip } from '../components/PlayerChip'
 import { ScoreSets } from '../components/ScoreSets'
 import { TierBadge } from '../components/TierBadge'
 import { useAuth } from '../contexts/AuthContext'
+import { useClub } from '../contexts/ClubContext'
 import { getPendingMatches, approveMatch, rejectMatch } from '../services/matches'
 import { fmtDate } from '../utils/formatters'
 import type { MatchWithPlayers } from '../services/matches'
@@ -21,27 +22,32 @@ function getInitials(name: string): string {
 
 export default function MatchApprovalPage() {
   const { profile } = useAuth()
+  const { activeClub } = useClub()
   const [matches, setMatches] = useState<MatchWithPlayers[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [processing, setProcessing] = useState<string | null>(null)
 
+  const clubId = activeClub?.club.id
+
   const loadMatches = useCallback(async () => {
+    if (!clubId) return
     try {
       setLoading(true)
       setError(null)
-      const data = await getPendingMatches()
+      const data = await getPendingMatches(clubId)
       setMatches(data)
     } catch {
       setError('Không thể tải danh sách trận đấu chờ duyệt.')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [clubId])
 
   useEffect(() => {
+    if (!activeClub) return
     loadMatches()
-  }, [loadMatches])
+  }, [loadMatches, activeClub])
 
   const handleApprove = async (matchId: string) => {
     setProcessing(matchId)

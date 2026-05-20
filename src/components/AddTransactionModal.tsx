@@ -13,6 +13,8 @@ interface AddTransactionModalProps {
   onSuccess?: () => void
   /** If provided, modal is in edit mode */
   editTransaction?: Transaction | null
+  /** Club ID for creating transactions */
+  clubId?: string
 }
 
 type TxType = 'INCOME' | 'EXPENSE'
@@ -58,7 +60,7 @@ function getTodayISO(): string {
 
 // ============ Component ============
 
-export function AddTransactionModal({ open, onClose, onSuccess, editTransaction }: AddTransactionModalProps) {
+export function AddTransactionModal({ open, onClose, onSuccess, editTransaction, clubId }: AddTransactionModalProps) {
   const isEditMode = !!editTransaction
 
   const [type, setType] = useState<TxType>('EXPENSE')
@@ -78,8 +80,8 @@ export function AddTransactionModal({ open, onClose, onSuccess, editTransaction 
 
   // Load members and populate form in edit mode
   useEffect(() => {
-    if (open) {
-      getMembers().then(setMembers).catch(() => {})
+    if (open && clubId) {
+      getMembers(clubId).then(m => setMembers(m.map(mem => ({ id: mem.user_id, full_name: mem.full_name } as Profile)))).catch(() => {})
 
       if (editTransaction) {
         setType(editTransaction.type as TxType)
@@ -94,7 +96,7 @@ export function AddTransactionModal({ open, onClose, onSuccess, editTransaction 
         setReceiptPreview(null)
       }
     }
-  }, [open, editTransaction])
+  }, [open, editTransaction, clubId])
 
   if (!open) return null
 
@@ -207,6 +209,7 @@ export function AddTransactionModal({ open, onClose, onSuccess, editTransaction 
         })
       } else {
         // Create new transaction
+        if (!clubId) throw new Error('Club ID is required')
         await createTransaction({
           description: description.trim(),
           amount: parsedAmount,
@@ -215,6 +218,7 @@ export function AddTransactionModal({ open, onClose, onSuccess, editTransaction 
           transaction_date: date,
           paid_by: paidBy || null,
           receipt_url: receiptUrl,
+          clubId,
         })
       }
 

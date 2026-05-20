@@ -9,6 +9,12 @@ vi.mock('../../contexts/AuthContext', () => ({
   useAuth: () => mockUseAuth(),
 }))
 
+// Mock useClub
+const mockUseClub = vi.fn()
+vi.mock('../../contexts/ClubContext', () => ({
+  useClub: () => mockUseClub(),
+}))
+
 function renderWithRouter(initialRoute = '/admin') {
   return render(
     <MemoryRouter initialEntries={[initialRoute]}>
@@ -28,7 +34,8 @@ describe('AdminRoute', () => {
   })
 
   it('shows loading indicator while auth is loading', () => {
-    mockUseAuth.mockReturnValue({ user: null, profile: null, loading: true })
+    mockUseAuth.mockReturnValue({ user: null, loading: true })
+    mockUseClub.mockReturnValue({ isAdmin: false, loading: false })
 
     renderWithRouter()
 
@@ -37,8 +44,19 @@ describe('AdminRoute', () => {
     expect(screen.queryByText('Login Page')).not.toBeInTheDocument()
   })
 
+  it('shows loading indicator while club context is loading', () => {
+    mockUseAuth.mockReturnValue({ user: { id: 'user-1' }, loading: false })
+    mockUseClub.mockReturnValue({ isAdmin: false, loading: true })
+
+    renderWithRouter()
+
+    expect(screen.getByText('Đang tải...')).toBeInTheDocument()
+    expect(screen.queryByText('Admin Content')).not.toBeInTheDocument()
+  })
+
   it('redirects to /login when user is not authenticated', () => {
-    mockUseAuth.mockReturnValue({ user: null, profile: null, loading: false })
+    mockUseAuth.mockReturnValue({ user: null, loading: false })
+    mockUseClub.mockReturnValue({ isAdmin: false, loading: false })
 
     renderWithRouter()
 
@@ -46,12 +64,12 @@ describe('AdminRoute', () => {
     expect(screen.queryByText('Admin Content')).not.toBeInTheDocument()
   })
 
-  it('shows unauthorized message when user is not admin', () => {
+  it('shows unauthorized message when user is not admin in active club', () => {
     mockUseAuth.mockReturnValue({
       user: { id: 'user-1', email: 'member@example.com' },
-      profile: { role: 'MEMBER' },
       loading: false,
     })
+    mockUseClub.mockReturnValue({ isAdmin: false, loading: false })
 
     renderWithRouter()
 
@@ -60,12 +78,12 @@ describe('AdminRoute', () => {
     expect(screen.queryByText('Login Page')).not.toBeInTheDocument()
   })
 
-  it('renders child routes when user is admin', () => {
+  it('renders child routes when user is admin in active club', () => {
     mockUseAuth.mockReturnValue({
       user: { id: 'admin-1', email: 'admin@example.com' },
-      profile: { role: 'ADMIN' },
       loading: false,
     })
+    mockUseClub.mockReturnValue({ isAdmin: true, loading: false })
 
     renderWithRouter()
 
@@ -74,12 +92,12 @@ describe('AdminRoute', () => {
     expect(screen.queryByText('Không có quyền truy cập')).not.toBeInTheDocument()
   })
 
-  it('shows unauthorized when profile is null but user exists', () => {
+  it('shows unauthorized when user has no active club (isAdmin is false)', () => {
     mockUseAuth.mockReturnValue({
       user: { id: 'user-2', email: 'test@example.com' },
-      profile: null,
       loading: false,
     })
+    mockUseClub.mockReturnValue({ isAdmin: false, loading: false })
 
     renderWithRouter()
 

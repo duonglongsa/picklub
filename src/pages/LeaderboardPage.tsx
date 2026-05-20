@@ -4,6 +4,8 @@ import { TierBadge } from '../components/TierBadge'
 import { Sparkline } from '../components/Sparkline'
 import { Icon } from '../components/Icon'
 import { useAuth } from '../contexts/AuthContext'
+import { useClub } from '../contexts/ClubContext'
+import { NoClubPrompt } from '../components/NoClubPrompt'
 import { getLeaderboard, getEloHistory } from '../services/leaderboard'
 import type { LeaderboardEntry } from '../services/leaderboard'
 
@@ -25,6 +27,7 @@ function getInitials(name: string): string {
 
 export default function LeaderboardPage() {
   const { user } = useAuth()
+  const { activeClub } = useClub()
   const [entries, setEntries] = useState<LeaderboardEntry[]>([])
   const [eloHistory, setEloHistory] = useState<Map<string, { elo_after: number; played_at: string }[]>>(new Map())
   const [loading, setLoading] = useState(true)
@@ -33,15 +36,18 @@ export default function LeaderboardPage() {
   const [query, setQuery] = useState('')
 
   useEffect(() => {
+    if (!activeClub) return
+
     let cancelled = false
+    const clubId = activeClub.club.id
 
     async function load() {
       try {
         setLoading(true)
         setError(null)
         const [data, history] = await Promise.all([
-          getLeaderboard(),
-          getEloHistory(10),
+          getLeaderboard(clubId),
+          getEloHistory(clubId, 10),
         ])
         if (!cancelled) {
           setEntries(data)
@@ -62,7 +68,7 @@ export default function LeaderboardPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [activeClub?.club.id])
 
   const filtered = useMemo(() => {
     if (!query.trim()) return entries
@@ -71,6 +77,17 @@ export default function LeaderboardPage() {
   }, [entries, query])
 
   const top3 = entries.slice(0, 3)
+
+  if (!activeClub) {
+    return (
+      <>
+        <PageHeader title="Bảng xếp hạng" />
+        <div className="page-body">
+          <NoClubPrompt />
+        </div>
+      </>
+    )
+  }
 
   if (loading) {
     return (

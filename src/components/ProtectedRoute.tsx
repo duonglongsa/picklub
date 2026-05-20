@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Navigate, Outlet } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import { ClubProvider } from '../contexts/ClubContext'
 
 /**
  * Safety timeout (ms) — nếu loading kéo dài quá lâu (ví dụ do network issue
@@ -37,5 +38,9 @@ export default function ProtectedRoute() {
     return <Navigate to="/login" replace />
   }
 
-  return <Outlet />
+  return (
+    <ClubProvider>
+      <Outlet />
+    </ClubProvider>
+  )
 }

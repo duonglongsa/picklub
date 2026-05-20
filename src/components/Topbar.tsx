@@ -1,4 +1,6 @@
 import { Icon } from './Icon'
+import { useClub } from '../contexts/ClubContext'
+import { ClubSelector } from './ClubSelector'
 
 interface TopbarProps {
   dark: boolean
@@ -6,10 +8,15 @@ interface TopbarProps {
 }
 
 export function Topbar({ dark, onToggleTheme }: TopbarProps) {
+  const { activeClub } = useClub()
+
   return (
     <div className="topbar">
       <div className="brand-mark">P</div>
-      <div style={{ flex: 1, fontWeight: 700, fontSize: 16 }}>Picklub</div>
+      <div style={{ flex: 1, fontWeight: 700, fontSize: 16 }}>
+        {activeClub ? activeClub.club.name : 'Picklub'}
+      </div>
+      <ClubSelector />
       <button
         className="theme-toggle"
         onClick={onToggleTheme}

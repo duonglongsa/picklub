@@ -4,9 +4,10 @@ import { PageHeader } from '../components/PageHeader'
 import { StatTile } from '../components/StatTile'
 import { Icon } from '../components/Icon'
 import { AddTransactionModal } from '../components/AddTransactionModal'
+import { NoClubPrompt } from '../components/NoClubPrompt'
 import { getFinancialSummary, getTransactions } from '../services/finance'
 import { fmtVND, fmtVNDShort, fmtDate } from '../utils/formatters'
-import { useAuth } from '../contexts/AuthContext'
+import { useClub } from '../contexts/ClubContext'
 import type { FinancialSummary } from '../services/finance'
 import type { Transaction } from '../lib/database.types'
 
@@ -245,8 +246,7 @@ function buildCategoryData(transactions: Transaction[]): { items: DonutItem[]; t
 
 export default function FinancePage() {
   const navigate = useNavigate()
-  const { profile } = useAuth()
-  const isAdmin = profile?.role === 'ADMIN'
+  const { activeClub, isAdmin } = useClub()
 
   const [summary, setSummary] = useState<FinancialSummary | null>(null)
   const [transactions, setTransactions] = useState<Transaction[]>([])
@@ -254,14 +254,17 @@ export default function FinancePage() {
   const [error, setError] = useState<string | null>(null)
   const [showAddModal, setShowAddModal] = useState(false)
 
+  const clubId = activeClub?.club.id
+
   const loadData = useCallback(async () => {
+    if (!clubId) return
     try {
       setLoading(true)
       setError(null)
 
       const [summaryData, txData] = await Promise.all([
-        getFinancialSummary(),
-        getTransactions(),
+        getFinancialSummary(clubId),
+        getTransactions(clubId),
       ])
 
       setSummary(summaryData)
@@ -271,11 +274,22 @@ export default function FinancePage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [clubId])
 
   useEffect(() => {
     loadData()
   }, [loadData])
+
+  if (!activeClub) {
+    return (
+      <>
+        <PageHeader title="Quản lý Thu-Chi" />
+        <div className="page-body">
+          <NoClubPrompt />
+        </div>
+      </>
+    )
+  }
 
   // Derived data
   const balance = summary?.balance ?? 0
@@ -583,6 +597,7 @@ export default function FinancePage() {
           open={showAddModal}
           onClose={() => setShowAddModal(false)}
           onSuccess={loadData}
+          clubId={clubId!}
         />
       </div>
     </>

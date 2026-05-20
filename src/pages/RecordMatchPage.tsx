@@ -3,10 +3,12 @@ import { PageHeader } from '../components/PageHeader'
 import { Icon } from '../components/Icon'
 import { ScoreSets } from '../components/ScoreSets'
 import { TierBadge } from '../components/TierBadge'
+import { NoClubPrompt } from '../components/NoClubPrompt'
 import { useAuth } from '../contexts/AuthContext'
-import { supabase } from '../lib/supabase'
+import { useClub } from '../contexts/ClubContext'
+import { getMembers } from '../services/leaderboard'
 import { recordMatch } from '../services/matches'
-import type { Profile } from '../lib/database.types'
+import type { MemberWithProfile } from '../services/memberships'
 import type { RecordMatchResult } from '../services/matches'
 
 type MatchType = 'singles' | 'doubles'
@@ -14,9 +16,10 @@ type ScoreRow = [string, string]
 
 export default function RecordMatchPage() {
   const { user } = useAuth()
+  const { activeClub } = useClub()
 
   // Player list
-  const [players, setPlayers] = useState<Profile[]>([])
+  const [players, setPlayers] = useState<MemberWithProfile[]>([])
   const [loadingPlayers, setLoadingPlayers] = useState(true)
 
   // Form state
@@ -34,35 +37,37 @@ export default function RecordMatchPage() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<RecordMatchResult | null>(null)
 
-  // Fetch all profiles on mount
+  // Fetch club members on mount or when active club changes
   useEffect(() => {
+    if (!activeClub) {
+      setPlayers([])
+      setLoadingPlayers(false)
+      return
+    }
+
     async function fetchPlayers() {
       setLoadingPlayers(true)
-      const { data, error: fetchError } = await supabase
-        .from('profiles')
-        .select('*')
-        .order('full_name')
-
-      if (fetchError) {
-        console.error('Error fetching profiles:', fetchError.message)
-      } else if (data) {
-        setPlayers(data)
+      try {
+        const members = await getMembers(activeClub!.club.id)
+        setPlayers(members)
         // Set defaults
-        if (data.length >= 2) {
-          setTeamA1(data[0].id)
-          setTeamB1(data[1].id)
+        if (members.length >= 2) {
+          setTeamA1(members[0].user_id)
+          setTeamB1(members[1].user_id)
         }
-        if (data.length >= 3) setTeamA2(data[2].id)
-        if (data.length >= 4) setTeamB2(data[3].id)
+        if (members.length >= 3) setTeamA2(members[2].user_id)
+        if (members.length >= 4) setTeamB2(members[3].user_id)
+      } catch (err) {
+        console.error('Error fetching club members:', err)
       }
       setLoadingPlayers(false)
     }
     fetchPlayers()
-  }, [])
+  }, [activeClub?.club.id])
 
   // Helper to find player by id
   const findPlayer = useCallback(
-    (id: string) => players.find((p) => p.id === id),
+    (id: string) => players.find((p) => p.user_id === id),
     [players]
   )
 
@@ -163,7 +168,7 @@ export default function RecordMatchPage() {
 
   // Submit handler
   const handleSubmit = async () => {
-    if (validationError || !user?.id || !result) return
+    if (validationError || !user?.id || !result || !activeClub) return
 
     setSubmitting(true)
     setError(null)
@@ -179,6 +184,7 @@ export default function RecordMatchPage() {
       }))
 
       const matchResult = await recordMatch({
+        clubId: activeClub.club.id,
         mode: type === 'singles' ? 'SINGLES' : 'DOUBLES',
         team_a_player_ids: teamAIds,
         team_b_player_ids: teamBIds,
@@ -257,7 +263,7 @@ export default function RecordMatchPage() {
         >
           <option value="">-- Chọn người chơi --</option>
           {players.map((p) => (
-            <option key={p.id} value={p.id}>
+            <option key={p.user_id} value={p.user_id}>
               {p.full_name} ({p.elo_rating})
             </option>
           ))}
@@ -324,6 +330,18 @@ export default function RecordMatchPage() {
               <Icon name="plus-circle" size={16} /> Ghi trận mới
             </button>
           </div>
+        </div>
+      </>
+    )
+  }
+
+  // No active club
+  if (!activeClub) {
+    return (
+      <>
+        <PageHeader title="Ghi nhận kết quả" sub="Nhập kết quả trận đấu" />
+        <div className="page-body" style={{ maxWidth: 760 }}>
+          <NoClubPrompt />
         </div>
       </>
     )

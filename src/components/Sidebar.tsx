@@ -1,6 +1,8 @@
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import { useClub } from '../contexts/ClubContext'
 import { getTierForElo } from '../utils/tiers'
+import { ClubSelector } from './ClubSelector'
 import { Icon } from './Icon'
 import type { IconName } from './Icon'
 
@@ -34,6 +36,7 @@ export function Sidebar({ dark = false, onToggleTheme }: SidebarProps) {
   const location = useLocation()
   const navigate = useNavigate()
   const { profile, signOut } = useAuth()
+  const { activeClub, isAdmin } = useClub()
 
   const isActive = (path: string) => location.pathname === path
 
@@ -48,9 +51,11 @@ export function Sidebar({ dark = false, onToggleTheme }: SidebarProps) {
         <div className="brand-mark">P</div>
         <div className="brand-text">
           <span className="brand-text-name">Picklub</span>
-          <span className="brand-text-sub">CLB nội bộ</span>
+          <span className="brand-text-sub">{activeClub?.club.name ?? 'CLB nội bộ'}</span>
         </div>
       </div>
+
+      <ClubSelector />
 
       <div className="nav-section">Thành viên</div>
       {NAV_MEMBER.map((item) => (
@@ -66,7 +71,17 @@ export function Sidebar({ dark = false, onToggleTheme }: SidebarProps) {
         </button>
       ))}
 
-      {profile?.role === 'ADMIN' && (
+      <button
+        className={`nav-item${isActive('/clubs') ? ' active' : ''}`}
+        onClick={() => navigate('/clubs')}
+      >
+        <span className="ic">
+          <Icon name="search" size={18} />
+        </span>
+        <span>Khám phá CLB</span>
+      </button>
+
+      {isAdmin && (
         <>
           <div className="nav-section">Quản trị</div>
           {NAV_ADMIN.map((item) => (
@@ -81,6 +96,15 @@ export function Sidebar({ dark = false, onToggleTheme }: SidebarProps) {
               <span>{item.label}</span>
             </button>
           ))}
+          <button
+            className={`nav-item${isActive('/members') ? ' active' : ''}`}
+            onClick={() => navigate('/members')}
+          >
+            <span className="ic">
+              <Icon name="users" size={18} />
+            </span>
+            <span>Thành viên</span>
+          </button>
         </>
       )}
 

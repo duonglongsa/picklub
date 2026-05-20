@@ -37,6 +37,29 @@ vi.mock('../../contexts/AuthContext', () => ({
   }),
 }))
 
+// Mock useClub
+vi.mock('../../contexts/ClubContext', () => ({
+  useClub: () => ({
+    clubs: [{
+      club: { id: 'club-1', name: 'KTUD Pickleball', created_at: '2024-01-01T00:00:00Z', created_by: 'user-1' },
+      membership: { id: 'mem-1', club_id: 'club-1', user_id: 'user-1', role: 'ADMIN', status: 'ACTIVE', elo_rating: 1350, joined_at: '2024-01-01T00:00:00Z' },
+    }],
+    activeClub: {
+      club: { id: 'club-1', name: 'KTUD Pickleball', created_at: '2024-01-01T00:00:00Z', created_by: 'user-1' },
+      membership: { id: 'mem-1', club_id: 'club-1', user_id: 'user-1', role: 'ADMIN', status: 'ACTIVE', elo_rating: 1350, joined_at: '2024-01-01T00:00:00Z' },
+    },
+    loading: false,
+    setActiveClub: vi.fn(),
+    refreshClubs: vi.fn(),
+    isAdmin: true,
+  }),
+}))
+
+// Mock ClubSelector component to avoid nested context issues
+vi.mock('../../components/ClubSelector', () => ({
+  ClubSelector: () => <div data-testid="club-selector">ClubSelector</div>,
+}))
+
 // Mock useNavigate
 const mockNavigate = vi.fn()
 vi.mock('react-router-dom', async () => {

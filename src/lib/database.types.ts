@@ -8,6 +8,27 @@ export type MatchMode = 'SINGLES' | 'DOUBLES'
 export type MatchStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
 export type TeamEnum = 'TEAM_A' | 'TEAM_B'
 export type TxType = 'INCOME' | 'EXPENSE'
+export type MembershipStatus = 'ACTIVE' | 'PENDING' | 'INVITED'
+export type MembershipRole = 'MEMBER' | 'ADMIN'
+
+// ============ Club & Membership Interfaces ============
+
+export interface Club {
+  id: string
+  name: string
+  created_by: string
+  created_at: string
+}
+
+export interface Membership {
+  id: string
+  club_id: string
+  user_id: string
+  role: MembershipRole
+  status: MembershipStatus
+  elo_rating: number
+  joined_at: string
+}
 
 // ============ Database Schema ============
 
@@ -44,6 +65,80 @@ export interface Database {
         }
         Relationships: []
       }
+      clubs: {
+        Row: {
+          id: string
+          name: string
+          created_by: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          name: string
+          created_by: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          created_by?: string
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'clubs_created_by_fkey'
+            columns: ['created_by']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      memberships: {
+        Row: {
+          id: string
+          club_id: string
+          user_id: string
+          role: MembershipRole
+          status: MembershipStatus
+          elo_rating: number
+          joined_at: string
+        }
+        Insert: {
+          id?: string
+          club_id: string
+          user_id: string
+          role?: MembershipRole
+          status?: MembershipStatus
+          elo_rating?: number
+          joined_at?: string
+        }
+        Update: {
+          id?: string
+          club_id?: string
+          user_id?: string
+          role?: MembershipRole
+          status?: MembershipStatus
+          elo_rating?: number
+          joined_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'memberships_club_id_fkey'
+            columns: ['club_id']
+            isOneToOne: false
+            referencedRelation: 'clubs'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'memberships_user_id_fkey'
+            columns: ['user_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
       matches: {
         Row: {
           id: string
@@ -55,6 +150,7 @@ export interface Database {
           approved_by: string | null
           approved_at: string | null
           created_at: string
+          club_id: string
         }
         Insert: {
           id?: string
@@ -66,6 +162,7 @@ export interface Database {
           approved_by?: string | null
           approved_at?: string | null
           created_at?: string
+          club_id: string
         }
         Update: {
           id?: string
@@ -77,6 +174,7 @@ export interface Database {
           approved_by?: string | null
           approved_at?: string | null
           created_at?: string
+          club_id?: string
         }
         Relationships: []
       }
@@ -172,6 +270,7 @@ export interface Database {
           paid_by: string | null
           receipt_url: string | null
           created_at: string
+          club_id: string
         }
         Insert: {
           id?: string
@@ -184,6 +283,7 @@ export interface Database {
           paid_by?: string | null
           receipt_url?: string | null
           created_at?: string
+          club_id: string
         }
         Update: {
           id?: string
@@ -196,6 +296,7 @@ export interface Database {
           paid_by?: string | null
           receipt_url?: string | null
           created_at?: string
+          club_id?: string
         }
         Relationships: [
           {
@@ -223,6 +324,7 @@ export interface Database {
           transaction_id: string | null
           updated_by: string | null
           updated_at: string
+          club_id: string
         }
         Insert: {
           id?: string
@@ -232,6 +334,7 @@ export interface Database {
           transaction_id?: string | null
           updated_by?: string | null
           updated_at?: string
+          club_id: string
         }
         Update: {
           id?: string
@@ -241,6 +344,7 @@ export interface Database {
           transaction_id?: string | null
           updated_by?: string | null
           updated_at?: string
+          club_id?: string
         }
         Relationships: [
           {
@@ -287,6 +391,7 @@ export interface Database {
       }
       record_match: {
         Args: {
+          p_club_id: string
           p_mode: MatchMode
           p_team_a_ids: string[]
           p_team_b_ids: string[]
@@ -331,6 +436,7 @@ export interface Database {
       }
       get_financial_summary: {
         Args: {
+          p_club_id: string
           p_from_date?: string | null
           p_to_date?: string | null
         }
@@ -341,6 +447,19 @@ export interface Database {
           transaction_count: number
         }
       }
+      get_club_member_counts: {
+        Args: Record<string, never>
+        Returns: {
+          club_id: string
+          member_count: number
+        }[]
+      }
+      delete_club: {
+        Args: {
+          p_club_id: string
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       app_role: AppRole
@@ -348,6 +467,8 @@ export interface Database {
       match_status: MatchStatus
       team_enum: TeamEnum
       tx_type: TxType
+      membership_status: MembershipStatus
+      membership_role: MembershipRole
     }
     CompositeTypes: {
       [_ in never]: never

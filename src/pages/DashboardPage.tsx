@@ -7,6 +7,8 @@ import { ScoreSets } from '../components/ScoreSets'
 import { PlayerChip } from '../components/PlayerChip'
 import { Icon } from '../components/Icon'
 import { useAuth } from '../contexts/AuthContext'
+import { useClub } from '../contexts/ClubContext'
+import { NoClubPrompt } from '../components/NoClubPrompt'
 import { getUserProfile, getLeaderboard } from '../services/leaderboard'
 import { getRecentClubMatches } from '../services/matches'
 import { fmtDateShort } from '../utils/formatters'
@@ -34,6 +36,7 @@ function getFirstName(fullName: string): string {
 
 export default function DashboardPage() {
   const { user, profile } = useAuth()
+  const { activeClub } = useClub()
   const navigate = useNavigate()
 
   const [userStats, setUserStats] = useState<UserProfileWithStats | null>(null)
@@ -43,8 +46,9 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!user) return
+    if (!user || !activeClub) return
 
+    const clubId = activeClub.club.id
     let cancelled = false
 
     async function load() {
@@ -53,9 +57,9 @@ export default function DashboardPage() {
         setError(null)
 
         const [stats, matches, lb] = await Promise.all([
-          getUserProfile(user!.id),
-          getRecentClubMatches(5),
-          getLeaderboard(),
+          getUserProfile(user!.id, clubId),
+          getRecentClubMatches(clubId, 5),
+          getLeaderboard(clubId),
         ])
 
         if (!cancelled) {
@@ -78,11 +82,11 @@ export default function DashboardPage() {
     return () => {
       cancelled = true
     }
-  }, [user])
+  }, [user, activeClub])
 
   // Compute derived data
   const displayName = profile?.full_name || userStats?.full_name || 'Bạn'
-  const currentElo = userStats?.elo_rating ?? profile?.elo_rating ?? 1200
+  const currentElo = userStats?.elo_rating ?? activeClub?.membership.elo_rating ?? 1200
   const totalMatches = userStats?.total_matches ?? 0
   const wins = userStats?.wins ?? 0
   const losses = userStats?.losses ?? 0
@@ -124,6 +128,17 @@ export default function DashboardPage() {
     day: '2-digit',
     month: 'long',
   })
+
+  if (!activeClub) {
+    return (
+      <>
+        <PageHeader title="Trang chủ" />
+        <div className="page-body">
+          <NoClubPrompt />
+        </div>
+      </>
+    )
+  }
 
   if (loading) {
     return (

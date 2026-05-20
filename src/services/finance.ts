@@ -33,7 +33,7 @@ export interface FinancialSummary {
  * Insert vào transactions table với created_by = current user.
  */
 export async function createTransaction(
-  params: CreateTransactionParams
+  params: CreateTransactionParams & { clubId: string }
 ): Promise<Transaction> {
   // Get current user ID for created_by field
   const { data: { user }, error: authError } = await supabase.auth.getUser()
@@ -51,6 +51,7 @@ export async function createTransaction(
       created_by: user.id,
       paid_by: params.paid_by ?? null,
       receipt_url: params.receipt_url ?? null,
+      club_id: params.clubId,
     })
     .select()
     .single()
@@ -65,11 +66,13 @@ export async function createTransaction(
  * Admin only — enforced by RLS.
  */
 export async function getTransactions(
+  clubId: string,
   filters?: TransactionFilters
 ): Promise<Transaction[]> {
   let query = supabase
     .from('transactions')
     .select('*')
+    .eq('club_id', clubId)
     .order('transaction_date', { ascending: false })
 
   if (filters?.type) {
@@ -96,10 +99,12 @@ export async function getTransactions(
  * Admin only — enforced by RLS (SECURITY INVOKER).
  */
 export async function getFinancialSummary(
+  clubId: string,
   fromDate?: string,
   toDate?: string
 ): Promise<FinancialSummary> {
   const { data, error } = await supabase.rpc('get_financial_summary', {
+    p_club_id: clubId,
     p_from_date: fromDate ?? null,
     p_to_date: toDate ?? null,
   })
@@ -124,10 +129,11 @@ export async function getFinancialSummary(
  * Lấy trạng thái đóng quỹ tháng cho tất cả thành viên trong một tháng cụ thể.
  * @param month - Ngày đầu tháng, format "YYYY-MM-01"
  */
-export async function getMonthlyDues(month: string): Promise<MonthlyDue[]> {
+export async function getMonthlyDues(clubId: string, month: string): Promise<MonthlyDue[]> {
   const { data, error } = await supabase
     .from('monthly_dues')
     .select('*')
+    .eq('club_id', clubId)
     .eq('month', month)
 
   if (error) throw error
@@ -140,6 +146,7 @@ export async function getMonthlyDues(month: string): Promise<MonthlyDue[]> {
  * Admin only — enforced by RLS.
  */
 export async function updateMonthlyDueStatus(
+  clubId: string,
   userId: string,
   month: string,
   status: DuesStatus,
@@ -150,6 +157,7 @@ export async function updateMonthlyDueStatus(
   if (!user) throw new Error('Not authenticated')
 
   const upsertData: {
+    club_id: string
     user_id: string
     month: string
     status: DuesStatus
@@ -157,6 +165,7 @@ export async function updateMonthlyDueStatus(
     updated_at: string
     transaction_id?: string | null
   } = {
+    club_id: clubId,
     user_id: userId,
     month,
     status,

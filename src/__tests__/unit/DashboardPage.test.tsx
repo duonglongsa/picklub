@@ -34,6 +34,24 @@ vi.mock('../../contexts/AuthContext', () => ({
   }),
 }))
 
+// Mock useClub
+vi.mock('../../contexts/ClubContext', () => ({
+  useClub: () => ({
+    clubs: [{
+      club: { id: 'club-1', name: 'KTUD Pickleball', created_at: '2024-01-01T00:00:00Z', created_by: 'user-1' },
+      membership: { id: 'mem-1', club_id: 'club-1', user_id: 'user-1', role: 'MEMBER', status: 'ACTIVE', elo_rating: 1350, joined_at: '2024-01-01T00:00:00Z' },
+    }],
+    activeClub: {
+      club: { id: 'club-1', name: 'KTUD Pickleball', created_at: '2024-01-01T00:00:00Z', created_by: 'user-1' },
+      membership: { id: 'mem-1', club_id: 'club-1', user_id: 'user-1', role: 'MEMBER', status: 'ACTIVE', elo_rating: 1350, joined_at: '2024-01-01T00:00:00Z' },
+    },
+    loading: false,
+    setActiveClub: vi.fn(),
+    refreshClubs: vi.fn(),
+    isAdmin: false,
+  }),
+}))
+
 // Mock services
 const mockGetUserProfile = vi.fn()
 const mockGetLeaderboard = vi.fn()

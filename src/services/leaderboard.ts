@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import type { Profile } from '../lib/database.types'
+import type { MemberWithProfile } from './memberships'
 
 // ============ Types ============
 
@@ -64,23 +64,26 @@ export interface UserProfileWithStats {
 // ============ Leaderboard Service ============
 
 /**
- * Lấy bảng xếp hạng: tất cả profiles ordered by elo_rating DESC,
+ * Lấy bảng xếp hạng: ACTIVE members trong club, ordered by memberships.elo_rating DESC,
  * kèm match stats (total, wins, losses, win_rate, streak).
  */
-export async function getLeaderboard(): Promise<LeaderboardEntry[]> {
-  // 1. Query all profiles ordered by elo_rating DESC
-  const { data: profiles, error: profilesError } = await supabase
-    .from('profiles')
-    .select('id, full_name, elo_rating')
+export async function getLeaderboard(clubId: string): Promise<LeaderboardEntry[]> {
+  // 1. Query ACTIVE memberships for this club, join with profiles for name
+  const { data: members, error: membersError } = await supabase
+    .from('memberships')
+    .select('user_id, elo_rating, profiles(full_name)')
+    .eq('club_id', clubId)
+    .eq('status', 'ACTIVE')
     .order('elo_rating', { ascending: false })
 
-  if (profilesError) throw profilesError
-  if (!profiles || profiles.length === 0) return []
+  if (membersError) throw membersError
+  if (!members || members.length === 0) return []
 
-  // 2. Query all match_players to compute stats per user
+  // 2. Query match_players for matches in this club to compute stats per user
   const { data: matchPlayers, error: mpError } = await supabase
     .from('match_players')
-    .select('user_id, is_winner, match_id')
+    .select('user_id, is_winner, match_id, matches!inner(club_id)')
+    .eq('matches.club_id', clubId)
 
   if (mpError) throw mpError
 
@@ -95,10 +98,11 @@ export async function getLeaderboard(): Promise<LeaderboardEntry[]> {
     }
   }
 
-  // 3. Query match_players with match played_at for streak calculation
+  // 3. Query match_players with match played_at for streak calculation (club-scoped)
   const { data: matchPlayersWithDate, error: mpDateError } = await supabase
     .from('match_players')
-    .select('user_id, is_winner, match_id, matches!inner(played_at)')
+    .select('user_id, is_winner, match_id, matches!inner(played_at, club_id)')
+    .eq('matches.club_id', clubId)
 
   if (mpDateError) throw mpDateError
 
@@ -108,9 +112,9 @@ export async function getLeaderboard(): Promise<LeaderboardEntry[]> {
     // Group by user_id
     const userMatches = new Map<string, { is_winner: boolean; played_at: string }[]>()
     for (const mp of matchPlayersWithDate) {
-      const playedAt = (mp.matches as unknown as { played_at: string }).played_at
+      const matchData = mp.matches as unknown as { played_at: string; club_id: string }
       const list = userMatches.get(mp.user_id) ?? []
-      list.push({ is_winner: mp.is_winner, played_at: playedAt })
+      list.push({ is_winner: mp.is_winner, played_at: matchData.played_at })
       userMatches.set(mp.user_id, list)
     }
 
@@ -122,44 +126,62 @@ export async function getLeaderboard(): Promise<LeaderboardEntry[]> {
   }
 
   // 4. Build leaderboard entries with sequential ranks
-  return profiles.map((profile, index) => {
-    const stats = statsMap.get(profile.id) ?? { total: 0, wins: 0 }
+  return members.map((member, index) => {
+    const profile = member.profiles as unknown as { full_name: string }
+    const stats = statsMap.get(member.user_id) ?? { total: 0, wins: 0 }
     const losses = stats.total - stats.wins
     const winRate = stats.total > 0 ? (stats.wins / stats.total) * 100 : 0
 
     return {
       rank: index + 1,
-      user_id: profile.id,
-      full_name: profile.full_name,
-      elo_rating: profile.elo_rating,
+      user_id: member.user_id,
+      full_name: profile?.full_name ?? '',
+      elo_rating: member.elo_rating,
       total_matches: stats.total,
       wins: stats.wins,
       losses,
       win_rate: Math.round(winRate * 10) / 10,
-      current_streak: streakMap.get(profile.id) ?? '',
+      current_streak: streakMap.get(member.user_id) ?? '',
     }
   })
 }
 
 /**
- * Lấy profile + match stats của một user cụ thể, bao gồm partner/nemesis analysis.
+ * Lấy profile + match stats của một user cụ thể trong club, bao gồm partner/nemesis analysis.
+ * ELO lấy từ memberships (club-scoped).
  */
-export async function getUserProfile(userId: string): Promise<UserProfileWithStats> {
-  // 1. Profile + all user matches in parallel
-  const [{ data: profile, error: profileError }, { data: userMatchRows, error: umError }] =
-    await Promise.all([
-      supabase.from('profiles').select('*').eq('id', userId).single(),
-      supabase
-        .from('match_players')
-        .select(
-          'match_id, team, is_winner, elo_before, elo_after, elo_change, matches!inner(played_at, mode, court)',
-        )
-        .eq('user_id', userId)
-        .order('matches(played_at)', { ascending: false }),
-    ])
+export async function getUserProfile(userId: string, clubId: string): Promise<UserProfileWithStats> {
+  // 1. Profile + membership (for club ELO) + user matches in this club, in parallel
+  const [
+    { data: profile, error: profileError },
+    { data: membership, error: membershipError },
+    { data: userMatchRows, error: umError },
+  ] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', userId).single(),
+    supabase
+      .from('memberships')
+      .select('elo_rating, role')
+      .eq('club_id', clubId)
+      .eq('user_id', userId)
+      .eq('status', 'ACTIVE')
+      .single(),
+    supabase
+      .from('match_players')
+      .select(
+        'match_id, team, is_winner, elo_before, elo_after, elo_change, matches!inner(played_at, mode, court, club_id)',
+      )
+      .eq('user_id', userId)
+      .eq('matches.club_id', clubId)
+      .order('matches(played_at)', { ascending: false }),
+  ])
 
   if (profileError) throw profileError
+  if (membershipError) throw membershipError
   if (umError) throw umError
+
+  // Use club-scoped ELO from memberships
+  const clubElo = membership?.elo_rating ?? 1200
+  const clubRole = membership?.role ?? 'MEMBER'
 
   const matchRows = userMatchRows ?? []
 
@@ -171,7 +193,7 @@ export async function getUserProfile(userId: string): Promise<UserProfileWithSta
 
   // Recent matches (last 10, already sorted desc)
   const recentMatches: RecentMatch[] = matchRows.slice(0, 10).map((mp) => {
-    const match = mp.matches as unknown as { played_at: string; mode: string; court: string | null }
+    const match = mp.matches as unknown as { played_at: string; mode: string; court: string | null; club_id: string }
     return {
       match_id: mp.match_id,
       played_at: match.played_at,
@@ -214,8 +236,8 @@ export async function getUserProfile(userId: string): Promise<UserProfileWithSta
       id: profile.id,
       full_name: profile.full_name,
       email: profile.email,
-      role: profile.role,
-      elo_rating: profile.elo_rating,
+      role: clubRole,
+      elo_rating: clubElo,
       created_at: profile.created_at,
       updated_at: profile.updated_at,
       total_matches: 0,
@@ -313,8 +335,8 @@ export async function getUserProfile(userId: string): Promise<UserProfileWithSta
     id: profile.id,
     full_name: profile.full_name,
     email: profile.email,
-    role: profile.role,
-    elo_rating: profile.elo_rating,
+    role: clubRole,
+    elo_rating: clubElo,
     created_at: profile.created_at,
     updated_at: profile.updated_at,
     total_matches: total,
@@ -330,28 +352,46 @@ export async function getUserProfile(userId: string): Promise<UserProfileWithSta
 }
 
 /**
- * Lấy danh sách tất cả thành viên, sắp xếp theo tên.
+ * Lấy danh sách thành viên ACTIVE của club, sắp xếp theo tên.
  */
-export async function getMembers(): Promise<Profile[]> {
+export async function getMembers(clubId: string): Promise<MemberWithProfile[]> {
   const { data, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .order('full_name', { ascending: true })
+    .from('memberships')
+    .select('id, user_id, role, status, elo_rating, joined_at, profiles(full_name, email)')
+    .eq('club_id', clubId)
+    .eq('status', 'ACTIVE')
 
   if (error) throw error
-  return data ?? []
+  if (!data) return []
+
+  return data.map((row) => {
+    const profile = row.profiles as unknown as { full_name: string; email: string }
+    return {
+      membership_id: row.id,
+      user_id: row.user_id,
+      full_name: profile?.full_name ?? '',
+      email: profile?.email ?? '',
+      role: row.role,
+      status: row.status,
+      elo_rating: row.elo_rating,
+      joined_at: row.joined_at,
+    }
+  })
 }
 
 /**
- * Lấy lịch sử ELO gần nhất của tất cả thành viên (tối đa N trận gần nhất mỗi người).
+ * Lấy lịch sử ELO gần nhất của tất cả thành viên trong club (tối đa N trận gần nhất mỗi người).
  * Trả về map: user_id → mảng { elo_after, played_at } sắp xếp theo thời gian tăng dần.
+ * Chỉ lấy match_players từ matches có club_id khớp.
  */
 export async function getEloHistory(
+  clubId: string,
   limit: number = 10
 ): Promise<Map<string, { elo_after: number; played_at: string }[]>> {
   const { data, error } = await supabase
     .from('match_players')
-    .select('user_id, elo_after, matches!inner(played_at)')
+    .select('user_id, elo_after, matches!inner(played_at, club_id)')
+    .eq('matches.club_id', clubId)
 
   if (error) throw error
 
@@ -359,9 +399,9 @@ export async function getEloHistory(
   const userHistory = new Map<string, { elo_after: number; played_at: string }[]>()
   if (data) {
     for (const row of data) {
-      const playedAt = (row.matches as unknown as { played_at: string }).played_at
+      const matchData = row.matches as unknown as { played_at: string; club_id: string }
       const list = userHistory.get(row.user_id) ?? []
-      list.push({ elo_after: row.elo_after, played_at: playedAt })
+      list.push({ elo_after: row.elo_after, played_at: matchData.played_at })
       userHistory.set(row.user_id, list)
     }
   }

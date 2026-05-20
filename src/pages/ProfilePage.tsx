@@ -3,7 +3,9 @@ import { PageHeader } from '../components/PageHeader'
 import { TierBadge } from '../components/TierBadge'
 import { Sparkline } from '../components/Sparkline'
 import { Icon } from '../components/Icon'
+import { NoClubPrompt } from '../components/NoClubPrompt'
 import { useAuth } from '../contexts/AuthContext'
+import { useClub } from '../contexts/ClubContext'
 import { getUserProfile, getLeaderboard } from '../services/leaderboard'
 import { TIERS } from '../utils/tiers'
 import { fmtDate } from '../utils/formatters'
@@ -39,6 +41,7 @@ const TIER_RANGE = TIER_MAX - TIER_MIN
 
 export default function ProfilePage() {
   const { user, profile } = useAuth()
+  const { activeClub } = useClub()
 
   const [userStats, setUserStats] = useState<UserProfileWithStats | null>(null)
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
@@ -47,6 +50,10 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (!user) return
+    if (!activeClub) {
+      setLoading(false)
+      return
+    }
 
     let cancelled = false
 
@@ -55,9 +62,10 @@ export default function ProfilePage() {
         setLoading(true)
         setError(null)
 
+        const clubId = activeClub!.club.id
         const [stats, lb] = await Promise.all([
-          getUserProfile(user!.id),
-          getLeaderboard(),
+          getUserProfile(user!.id, clubId),
+          getLeaderboard(clubId),
         ])
 
         if (!cancelled) {
@@ -79,7 +87,7 @@ export default function ProfilePage() {
     return () => {
       cancelled = true
     }
-  }, [user])
+  }, [user, activeClub?.club.id])
 
   // Derived data
   const displayName = userStats?.full_name || profile?.full_name || 'Bạn'
@@ -133,6 +141,17 @@ export default function ProfilePage() {
         <PageHeader title="Trang cá nhân" />
         <div className="page-body" style={{ textAlign: 'center', padding: '60px 28px' }}>
           <p style={{ color: 'var(--loss)' }}>{error}</p>
+        </div>
+      </>
+    )
+  }
+
+  if (!activeClub) {
+    return (
+      <>
+        <PageHeader title="Trang cá nhân" />
+        <div className="page-body">
+          <NoClubPrompt />
         </div>
       </>
     )

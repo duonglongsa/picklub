@@ -4,6 +4,7 @@ import { getTransactions } from '../services/finance'
 import { getMembers } from '../services/leaderboard'
 import { parseDescription, extractDuesMonth } from '../utils/descriptionParser'
 import { fmtVND, fmtDate } from '../utils/formatters'
+import { useClub } from '../contexts/ClubContext'
 import type { Transaction, Profile } from '../lib/database.types'
 
 // ============ Types ============
@@ -566,6 +567,9 @@ function ContributionsView({ transactions, members }: ContributionsViewProps) {
 // ============ Transaction Lookup Page ============
 
 export default function TransactionLookupPage() {
+  const { activeClub } = useClub()
+  const clubId = activeClub?.club.id ?? ''
+
   const [activeTab, setActiveTab] = useState<LookupTab>('dues')
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [members, setMembers] = useState<Profile[]>([])
@@ -573,23 +577,24 @@ export default function TransactionLookupPage() {
   const [error, setError] = useState<string | null>(null)
 
   const loadData = useCallback(async () => {
+    if (!clubId) return
     try {
       setLoading(true)
       setError(null)
 
       const [txData, memberData] = await Promise.all([
-        getTransactions(),
-        getMembers(),
+        getTransactions(clubId),
+        getMembers(clubId),
       ])
 
       setTransactions(txData)
-      setMembers(memberData)
+      setMembers(memberData.map(m => ({ id: m.user_id, full_name: m.full_name, email: m.email, role: m.role, elo_rating: m.elo_rating, created_at: m.joined_at, updated_at: m.joined_at }) as Profile))
     } catch {
       setError('Không thể tải dữ liệu. Vui lòng thử lại.')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [clubId])
 
   useEffect(() => {
     loadData()

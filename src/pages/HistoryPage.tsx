@@ -3,7 +3,9 @@ import { PageHeader } from '../components/PageHeader'
 import { ScoreSets } from '../components/ScoreSets'
 import { PlayerChip } from '../components/PlayerChip'
 import { Icon } from '../components/Icon'
+import { NoClubPrompt } from '../components/NoClubPrompt'
 import { useAuth } from '../contexts/AuthContext'
+import { useClub } from '../contexts/ClubContext'
 import { getAllClubMatches } from '../services/matches'
 import { fmtDate } from '../utils/formatters'
 import type { MatchWithPlayers } from '../services/matches'
@@ -26,6 +28,7 @@ type FilterValue = 'all' | 'mine' | 'singles' | 'doubles'
 
 export default function HistoryPage() {
   const { user } = useAuth()
+  const { activeClub } = useClub()
 
   const [matches, setMatches] = useState<MatchWithPlayers[]>([])
   const [loading, setLoading] = useState(true)
@@ -35,13 +38,15 @@ export default function HistoryPage() {
   const [dateFilter, setDateFilter] = useState('')
 
   useEffect(() => {
+    if (!activeClub) return
+
     let cancelled = false
 
     async function load() {
       try {
         setLoading(true)
         setError(null)
-        const data = await getAllClubMatches()
+        const data = await getAllClubMatches(activeClub!.club.id)
         if (!cancelled) {
           setMatches(data)
         }
@@ -60,7 +65,7 @@ export default function HistoryPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [activeClub?.club.id])
 
   // Apply filters
   const filtered = useMemo(() => {
@@ -109,6 +114,17 @@ export default function HistoryPage() {
     { value: 'singles', label: 'Đơn' },
     { value: 'doubles', label: 'Đôi' },
   ]
+
+  if (!activeClub) {
+    return (
+      <>
+        <PageHeader title="Lịch sử đấu" />
+        <div className="page-body">
+          <NoClubPrompt />
+        </div>
+      </>
+    )
+  }
 
   if (loading) {
     return (
