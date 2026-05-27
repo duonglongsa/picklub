@@ -70,6 +70,7 @@ export interface MatchWithPlayers {
   court: string | null
   created_by: string | null
   created_at: string
+  youtube_url: string | null
   match_players: MatchPlayerWithProfile[]
   match_sets: MatchSetRow[]
 }
@@ -142,7 +143,7 @@ export async function getPendingMatches(clubId: string): Promise<MatchWithPlayer
   const { data: matches, error } = await supabase
     .from('matches')
     .select(
-      `id, played_at, mode, status, court, created_by, created_at,
+      `id, played_at, mode, status, court, created_by, created_at, youtube_url,
        match_players (
          id, match_id, user_id, team, is_winner,
          elo_before, elo_after, elo_change,
@@ -202,7 +203,7 @@ export async function getMatchHistory(
   let matchesQuery = supabase
     .from('matches')
     .select(
-      `id, played_at, mode, status, court, created_by, created_at,
+      `id, played_at, mode, status, court, created_by, created_at, youtube_url,
        match_players (
          id, match_id, user_id, team, is_winner,
          elo_before, elo_after, elo_change,
@@ -250,7 +251,7 @@ export async function getAllClubMatches(clubId: string, filters?: MatchFilters):
   let matchesQuery = supabase
     .from('matches')
     .select(
-      `id, played_at, mode, status, court, created_by, created_at,
+      `id, played_at, mode, status, court, created_by, created_at, youtube_url,
        match_players (
          id, match_id, user_id, team, is_winner,
          elo_before, elo_after, elo_change,
@@ -292,7 +293,7 @@ export async function getRecentClubMatches(clubId: string, limit: number): Promi
   const { data: matches, error } = await supabase
     .from('matches')
     .select(
-      `id, played_at, mode, status, court, created_by, created_at,
+      `id, played_at, mode, status, court, created_by, created_at, youtube_url,
        match_players (
          id, match_id, user_id, team, is_winner,
          elo_before, elo_after, elo_change,
@@ -313,6 +314,22 @@ export async function getRecentClubMatches(clubId: string, limit: number): Promi
   return matches.map(mapMatchRow)
 }
 
+/**
+ * Update the youtube_url for a match. Admin-only (enforced by RLS).
+ * Pass null to clear the URL.
+ */
+export async function updateMatchYoutubeUrl(
+  matchId: string,
+  youtubeUrl: string | null
+): Promise<void> {
+  const { error } = await supabase
+    .from('matches')
+    .update({ youtube_url: youtubeUrl })
+    .eq('id', matchId)
+
+  if (error) throw error
+}
+
 // ============ Helpers ============
 
 /**
@@ -330,6 +347,7 @@ function mapMatchRow(row: Record<string, unknown>): MatchWithPlayers {
     court: (row.court as string) ?? null,
     created_by: (row.created_by as string) ?? null,
     created_at: row.created_at as string,
+    youtube_url: (row.youtube_url as string) ?? null,
     match_players: matchPlayers.map((mp) => {
       const profile = mp.profiles as Record<string, unknown> | null
       return {

@@ -35,6 +35,7 @@ export type IconName =
   | 'chevron-down'
   | 'sparkle'
   | 'upload'
+  | 'youtube'
 
 export interface IconProps {
   name: IconName
@@ -269,6 +270,13 @@ export function Icon({ name, size = 18, stroke = 1.75 }: IconProps) {
       return (
         <svg {...props}>
           <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8" />
+        </svg>
+      )
+    case 'youtube':
+      return (
+        <svg {...props}>
+          <path d="M22.5 6.4a2.8 2.8 0 0 0-2-2C18.9 4 12 4 12 4s-6.9 0-8.5.4a2.8 2.8 0 0 0-2 2A29.3 29.3 0 0 0 1 12a29.3 29.3 0 0 0 .5 5.6 2.8 2.8 0 0 0 2 2c1.6.4 8.5.4 8.5.4s6.9 0 8.5-.4a2.8 2.8 0 0 0 2-2A29.3 29.3 0 0 0 23 12a29.3 29.3 0 0 0-.5-5.6z" />
+          <path d="M9.75 15.02l5.75-3.02-5.75-3.02v6.04z" />
         </svg>
       )
     case 'upload':

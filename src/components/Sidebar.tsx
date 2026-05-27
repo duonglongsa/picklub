@@ -18,12 +18,12 @@ const NAV_MEMBER: NavItem[] = [
   { id: 'leaderboard', path: '/leaderboard', label: 'Bảng xếp hạng', icon: 'trophy' },
   { id: 'record', path: '/record', label: 'Ghi nhận kết quả', icon: 'plus-circle' },
   { id: 'history', path: '/history', label: 'Lịch sử đấu', icon: 'history' },
+  { id: 'finance', path: '/finance', label: 'Tài chính CLB', icon: 'wallet' },
   { id: 'profile', path: '/profile', label: 'Trang cá nhân', icon: 'user' },
 ]
 
 const NAV_ADMIN: NavItem[] = [
   { id: 'match-approval', path: '/match-approval', label: 'Duyệt trận đấu', icon: 'check' },
-  { id: 'finance', path: '/finance', label: 'Quản lý Thu-Chi', icon: 'wallet' },
   { id: 'report', path: '/report', label: 'Báo cáo', icon: 'chart' },
 ]
 

@@ -1,12 +1,14 @@
-import { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { PageHeader } from '../components/PageHeader'
 import { ScoreSets } from '../components/ScoreSets'
 import { PlayerChip } from '../components/PlayerChip'
 import { Icon } from '../components/Icon'
 import { NoClubPrompt } from '../components/NoClubPrompt'
+import { YouTubeEmbed } from '../components/YouTubeEmbed'
+import { YouTubeUrlForm } from '../components/YouTubeUrlForm'
 import { useAuth } from '../contexts/AuthContext'
 import { useClub } from '../contexts/ClubContext'
-import { getAllClubMatches } from '../services/matches'
+import { getAllClubMatches, updateMatchYoutubeUrl } from '../services/matches'
 import { fmtDate } from '../utils/formatters'
 import type { MatchWithPlayers } from '../services/matches'
 
@@ -28,7 +30,7 @@ type FilterValue = 'all' | 'mine' | 'singles' | 'doubles'
 
 export default function HistoryPage() {
   const { user } = useAuth()
-  const { activeClub } = useClub()
+  const { activeClub, isAdmin } = useClub()
 
   const [matches, setMatches] = useState<MatchWithPlayers[]>([])
   const [loading, setLoading] = useState(true)
@@ -36,6 +38,8 @@ export default function HistoryPage() {
   const [filter, setFilter] = useState<FilterValue>('all')
   const [playerFilter, setPlayerFilter] = useState('')
   const [dateFilter, setDateFilter] = useState('')
+  const [expandedVideoMatchId, setExpandedVideoMatchId] = useState<string | null>(null)
+  const [editingYoutubeMatchId, setEditingYoutubeMatchId] = useState<string | null>(null)
 
   useEffect(() => {
     if (!activeClub) return
@@ -114,6 +118,15 @@ export default function HistoryPage() {
     { value: 'singles', label: 'Đơn' },
     { value: 'doubles', label: 'Đôi' },
   ]
+
+  async function handleYoutubeSave(matchId: string, url: string | null) {
+    await updateMatchYoutubeUrl(matchId, url)
+    // Optimistically update local state
+    setMatches((prev) =>
+      prev.map((m) => (m.id === matchId ? { ...m, youtube_url: url } : m))
+    )
+    setEditingYoutubeMatchId(null)
+  }
 
   if (!activeClub) {
     return (
@@ -220,13 +233,14 @@ export default function HistoryPage() {
                   <th>Tỉ số</th>
                   <th>Đội B</th>
                   <th style={{ textAlign: 'center' }}>Trạng thái</th>
+                  <th style={{ textAlign: 'center' }}>Video</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={7}
                       style={{
                         textAlign: 'center',
                         padding: '32px 12px',
@@ -260,8 +274,8 @@ export default function HistoryPage() {
                     )
 
                     return (
+                      <React.Fragment key={match.id}>
                       <tr
-                        key={match.id}
                         style={
                           isMyMatch
                             ? { background: 'oklch(0.62 0.16 150 / 0.04)' }
@@ -384,7 +398,69 @@ export default function HistoryPage() {
                                 : 'Từ chối'}
                           </span>
                         </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+                            {match.youtube_url && (
+                              <button
+                                aria-label="Xem video trận đấu"
+                                onClick={() =>
+                                  setExpandedVideoMatchId(
+                                    expandedVideoMatchId === match.id ? null : match.id
+                                  )
+                                }
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  cursor: 'pointer',
+                                  color: 'var(--loss)',
+                                  padding: 4,
+                                  borderRadius: 4,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                }}
+                              >
+                                <Icon name="youtube" size={20} />
+                              </button>
+                            )}
+                            {isAdmin && (
+                              <button
+                                aria-label="Chỉnh sửa link YouTube"
+                                onClick={() =>
+                                  setEditingYoutubeMatchId(
+                                    editingYoutubeMatchId === match.id ? null : match.id
+                                  )
+                                }
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  cursor: 'pointer',
+                                  color: 'var(--text-muted)',
+                                  padding: 4,
+                                  borderRadius: 4,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                }}
+                              >
+                                <Icon name="edit" size={16} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
                       </tr>
+                      {editingYoutubeMatchId === match.id && (
+                        <tr key={`${match.id}-edit`}>
+                          <td colSpan={7} style={{ padding: '8px 12px' }}>
+                            <YouTubeUrlForm
+                              matchId={match.id}
+                              currentUrl={match.youtube_url}
+                              onSave={handleYoutubeSave}
+                              onCancel={() => setEditingYoutubeMatchId(null)}
+                            />
+                          </td>
+                        </tr>
+                      )}
+
+                      </React.Fragment>
                     )
                   })
                 )}
@@ -393,6 +469,17 @@ export default function HistoryPage() {
           </div>
         </div>
       </div>
+
+      {/* YouTube video modal */}
+      {expandedVideoMatchId && (() => {
+        const match = matches.find((m) => m.id === expandedVideoMatchId)
+        return match?.youtube_url ? (
+          <YouTubeEmbed
+            youtubeUrl={match.youtube_url}
+            onClose={() => setExpandedVideoMatchId(null)}
+          />
+        ) : null
+      })()}
     </>
   )
 }

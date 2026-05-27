@@ -14,7 +14,7 @@ const MEMBER_ITEMS: BottomNavItem[] = [
   { id: 'dashboard', path: '/', label: 'Home', icon: 'home' },
   { id: 'leaderboard', path: '/leaderboard', label: 'BXH', icon: 'trophy' },
   { id: 'record', path: '/record', label: 'Ghi', icon: 'plus-circle' },
-  { id: 'history', path: '/history', label: 'Lịch sử', icon: 'history' },
+  { id: 'finance', path: '/finance', label: 'Tài chính', icon: 'wallet' },
   { id: 'profile', path: '/profile', label: 'Cá nhân', icon: 'user' },
 ]
 
@@ -22,13 +22,13 @@ const ADMIN_ITEMS: BottomNavItem[] = [
   { id: 'dashboard', path: '/', label: 'Home', icon: 'home' },
   { id: 'leaderboard', path: '/leaderboard', label: 'BXH', icon: 'trophy' },
   { id: 'record', path: '/record', label: 'Ghi', icon: 'plus-circle' },
-  { id: 'history', path: '/history', label: 'Lịch sử', icon: 'history' },
-  { id: 'admin', path: '/finance', label: 'Quản trị', icon: 'settings' },
+  { id: 'finance', path: '/finance', label: 'Tài chính', icon: 'wallet' },
+  { id: 'admin', path: '/match-approval', label: 'Quản trị', icon: 'settings' },
   { id: 'profile', path: '/profile', label: 'Cá nhân', icon: 'user' },
 ]
 
 // Admin paths — used to highlight the "Quản trị" tab
-const ADMIN_PATHS = ['/finance', '/report', '/match-approval']
+const ADMIN_PATHS = ['/match-approval', '/report', '/members']
 
 export function BottomNav() {
   const location = useLocation()

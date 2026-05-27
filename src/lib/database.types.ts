@@ -151,6 +151,7 @@ export interface Database {
           approved_at: string | null
           created_at: string
           club_id: string
+          youtube_url: string | null
         }
         Insert: {
           id?: string
@@ -163,6 +164,7 @@ export interface Database {
           approved_at?: string | null
           created_at?: string
           club_id: string
+          youtube_url?: string | null
         }
         Update: {
           id?: string
@@ -175,6 +177,7 @@ export interface Database {
           approved_at?: string | null
           created_at?: string
           club_id?: string
+          youtube_url?: string | null
         }
         Relationships: []
       }
