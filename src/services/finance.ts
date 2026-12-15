@@ -125,65 +125,44 @@ export async function getFinancialSummary(
 
 // ============ Monthly Dues Service ============
 
-/**
- * Lấy trạng thái đóng quỹ tháng cho tất cả thành viên trong một tháng cụ thể.
- * @param month - Ngày đầu tháng, format "YYYY-MM-01"
- */
-export async function getMonthlyDues(clubId: string, month: string): Promise<MonthlyDue[]> {
+export type MonthlyDueWithProfile = MonthlyDue & { profiles: { full_name: string } | null }
+
+export async function getMonthlyDues(clubId: string, from: string, to: string): Promise<MonthlyDueWithProfile[]> {
   const { data, error } = await supabase
     .from('monthly_dues')
-    .select('*')
+    .select('*, profiles!monthly_dues_user_id_fkey(full_name)')
     .eq('club_id', clubId)
-    .eq('month', month)
-
+    .gte('month', from)
+    .lte('month', to)
+    .order('month')
+    .order('id')
   if (error) throw error
   return data ?? []
 }
 
-/**
- * Cập nhật trạng thái đóng quỹ tháng cho một thành viên.
- * Sử dụng upsert (insert or update on conflict).
- * Admin only — enforced by RLS.
- */
-export async function updateMonthlyDueStatus(
-  clubId: string,
-  userId: string,
-  month: string,
-  status: DuesStatus,
-  transactionId?: string | null
-): Promise<MonthlyDue> {
-  const { data: { user }, error: authError } = await supabase.auth.getUser()
-  if (authError) throw authError
-  if (!user) throw new Error('Not authenticated')
-
-  const upsertData: {
-    club_id: string
-    user_id: string
-    month: string
-    status: DuesStatus
-    updated_by: string
-    updated_at: string
-    transaction_id?: string | null
-  } = {
-    club_id: clubId,
-    user_id: userId,
-    month,
-    status,
-    updated_by: user.id,
-    updated_at: new Date().toISOString(),
-  }
-
-  // Only include transaction_id if explicitly provided (including null to clear it)
-  if (transactionId !== undefined) {
-    upsertData.transaction_id = transactionId
-  }
-
-  const { data, error } = await supabase
-    .from('monthly_dues')
-    .upsert(upsertData, { onConflict: 'user_id,month' })
-    .select()
-    .single()
-
+export async function saveMonthlyDue(params: {
+  clubId: string
+  userId: string
+  month: string
+  status: DuesStatus
+  current: MonthlyDue | undefined
+  transactionId?: string
+  amount?: number
+  date?: string
+  deleteLinked?: boolean
+}): Promise<MonthlyDue> {
+  const { data, error } = await supabase.rpc('save_monthly_due', {
+    p_club_id: params.clubId,
+    p_user_id: params.userId,
+    p_month: params.month,
+    p_status: params.status,
+    p_expected_status: params.current?.status ?? 'unpaid',
+    p_expected_transaction_id: params.current?.transaction_id ?? null,
+    p_transaction_id: params.transactionId ?? null,
+    p_amount: params.amount ?? null,
+    p_transaction_date: params.date ?? null,
+    p_delete_transaction: params.deleteLinked ?? false,
+  })
   if (error) throw error
   return data
 }
@@ -200,17 +179,19 @@ export async function deleteTransaction(transactionId: string): Promise<void> {
     .eq('id', transactionId)
     .single()
 
-  // Delete receipt file from storage if exists
-  if (tx?.receipt_url) {
-    await deleteReceiptFile(tx.receipt_url)
-  }
-
   const { error } = await supabase
     .from('transactions')
     .delete()
     .eq('id', transactionId)
+    .select('id')
+    .single()
 
+  if (error?.code === '23503') {
+    throw new Error('Giao dịch đang gắn với Quỹ tháng. Hãy hủy xác nhận trong Quỹ tháng trước.')
+  }
   if (error) throw error
+
+  if (tx?.receipt_url) await deleteReceiptFile(tx.receipt_url)
 }
 
 /**

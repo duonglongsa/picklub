@@ -325,6 +325,8 @@ export interface Database {
           month: string
           status: DuesStatus
           transaction_id: string | null
+          transaction_type: TxType
+          transaction_category: string
           updated_by: string | null
           updated_at: string
           club_id: string
@@ -365,11 +367,11 @@ export interface Database {
             referencedColumns: ['id']
           },
           {
-            foreignKeyName: 'monthly_dues_transaction_id_fkey'
-            columns: ['transaction_id']
+            foreignKeyName: 'monthly_dues_transaction_scope_fkey'
+            columns: ['club_id', 'transaction_id', 'user_id', 'transaction_type', 'transaction_category']
             isOneToOne: false
             referencedRelation: 'transactions'
-            referencedColumns: ['id']
+            referencedColumns: ['club_id', 'id', 'paid_by', 'type', 'category']
           },
         ]
       }
@@ -378,6 +380,21 @@ export interface Database {
       [_ in never]: never
     }
     Functions: {
+      save_monthly_due: {
+        Args: {
+          p_club_id: string
+          p_user_id: string
+          p_month: string
+          p_status: DuesStatus
+          p_expected_status: DuesStatus
+          p_expected_transaction_id?: string | null
+          p_transaction_id?: string | null
+          p_amount?: number | null
+          p_transaction_date?: string | null
+          p_delete_transaction?: boolean
+        }
+        Returns: Database['public']['Tables']['monthly_dues']['Row']
+      }
       calculate_elo: {
         Args: {
           rating_a: number
