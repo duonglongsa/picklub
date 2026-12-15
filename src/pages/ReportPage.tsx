@@ -7,7 +7,6 @@ import { getTransactions, getMonthlyDues, updateMonthlyDueStatus, createTransact
 import { getMembers } from '../services/leaderboard'
 import { parseDescription } from '../utils/descriptionParser'
 import { fmtVND, fmtDate } from '../utils/formatters'
-import { useAuth } from '../contexts/AuthContext'
 import { useClub } from '../contexts/ClubContext'
 import type { Transaction, DuesStatus, MonthlyDue } from '../lib/database.types'
 import type { MemberWithProfile } from '../services/memberships'
@@ -799,9 +798,7 @@ function ContributionsView({ transactions, members }: { transactions: Transactio
 
 export default function ReportPage() {
   // Auth
-  const { profile } = useAuth()
-  const { activeClub } = useClub()
-  const isAdmin = profile?.role === 'ADMIN'
+  const { activeClub, isAdmin } = useClub()
   const clubId = activeClub?.club.id ?? ''
 
   // Tab state
