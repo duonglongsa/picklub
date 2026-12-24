@@ -51,30 +51,26 @@ function getCategoryColor(category: string | null): string {
 
 // ============ Date range helpers ============
 
-function getDateRange(period: PeriodKey): { from?: string; to?: string } {
-  const now = new Date()
-  const to = now.toISOString().slice(0, 10)
+function getDateRange(period: PeriodKey, to: string): { from?: string; to?: string } {
+  if (period === 'custom') return {}
+
+  // transaction_date is a calendar date, not a UTC timestamp.
+  // Use UTC solely for arithmetic on the Vietnam calendar day.
+  const [year, month, day] = to.split('-').map(Number)
 
   switch (period) {
     case 'week': {
-      const from = new Date(now)
-      from.setDate(from.getDate() - 7)
+      const from = new Date(Date.UTC(year, month - 1, day - 7))
       return { from: from.toISOString().slice(0, 10), to }
     }
-    case 'month': {
-      const from = new Date(now.getFullYear(), now.getMonth(), 1)
-      return { from: from.toISOString().slice(0, 10), to }
-    }
+    case 'month':
+      return { from: to.slice(0, 7) + '-01', to }
     case 'quarter': {
-      const qMonth = Math.floor(now.getMonth() / 3) * 3
-      const from = new Date(now.getFullYear(), qMonth, 1)
-      return { from: from.toISOString().slice(0, 10), to }
+      const qMonth = Math.floor((month - 1) / 3) * 3 + 1
+      return { from: `${year}-${String(qMonth).padStart(2, '0')}-01`, to }
     }
-    case 'year': {
-      const from = new Date(now.getFullYear(), 0, 1)
-      return { from: from.toISOString().slice(0, 10), to }
-    }
-    case 'custom':
+    case 'year':
+      return { from: `${year}-01-01`, to }
     default:
       return {}
   }
@@ -101,7 +97,7 @@ const DUES_LABELS: Record<DuesStatus, string> = {
 function vietnamDate() {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts()
+  }).formatToParts(new Date())
   return ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)?.value).join('-')
 }
 
@@ -599,6 +595,7 @@ export default function ReportPage() {
 
   // Filter state
   const [period, setPeriod] = useState<PeriodKey>('month')
+  const [reportDate, setReportDate] = useState(vietnamDate)
   const [typeFilter, setTypeFilter] = useState<'all' | 'INCOME' | 'EXPENSE'>('all')
   const [categoryFilter, setCategoryFilter] = useState('all')
 
@@ -646,12 +643,25 @@ export default function ReportPage() {
     loadData()
   }, [loadData])
 
+  // Refresh the calendar day even if the report stays open across midnight.
+  useEffect(() => {
+    const refreshDate = () => setReportDate(vietnamDate())
+    window.addEventListener('focus', refreshDate)
+    const timer = window.setInterval(refreshDate, 60_000)
+    return () => {
+      window.removeEventListener('focus', refreshDate)
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  const rangeDate = period === 'custom' ? '' : reportDate
+
   // Client-side filtering
   const filteredTransactions = useMemo(() => {
     let txs = allTransactions
 
     // Filter by period (date range)
-    const range = getDateRange(period)
+    const range = getDateRange(period, rangeDate)
     if (range.from) {
       txs = txs.filter((t) => t.transaction_date >= range.from!)
     }
@@ -670,7 +680,7 @@ export default function ReportPage() {
     }
 
     return txs
-  }, [allTransactions, period, typeFilter, categoryFilter])
+  }, [allTransactions, period, rangeDate, typeFilter, categoryFilter])
 
   // Computed summary from filtered transactions
   const filteredSummary = useMemo(() => {
@@ -699,7 +709,7 @@ export default function ReportPage() {
   useEffect(() => {
     setCurrentPage(1)
     setSelectedIds(new Set())
-  }, [period, typeFilter, categoryFilter])
+  }, [period, rangeDate, typeFilter, categoryFilter])
 
   // Selection handlers
   const toggleSelectAll = () => {
